@@ -35,19 +35,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Format live handoff Java and show any required changes
+      - name: Format playback and server Java and show any required changes
         run: |
           npm install --no-save prettier@3 prettier-plugin-java
-          npx prettier --write android-tv-launcher/app/src/main/java/local/tv/home/{LiveProgress,Troubleshooting,GuidePicture,LiveTvScreen,VlcPlaybackActivity,MainActivity,LiveZapper,PlayerMenus,SkyOverlay,ProviderRelay,PlaylistSession,ProviderBroker,AdapterSources,ProviderPackages}.java android-tv-launcher/app/src/androidTest/java/local/tv/home/{PlaybackTest,LiveControlsTest,PlaylistSessionTest}.java android-tv-launcher/tests/LiveProgressTest.java
+          npx prettier --write android-tv-launcher/app/src/main/java/local/tv/home/{LiveProgress,Troubleshooting,GuidePicture,LiveTvScreen,FilmPlayerActivity,MainActivity,LiveZapper,PlayerMenus,SkyOverlay,ServerClient,ServerJson,ServerSetup,ServerPlayback,ChannelImporter}.java android-tv-launcher/app/src/androidTest/java/local/tv/home/{FilmPlayerTest,LiveControlsTest,ChannelImporterTest}.java android-tv-launcher/tests/{LiveProgressTest,ServerClientTest,MockMovieHubServer}.java
           git diff --exit-code
-      - name: Verify playlist, network, channel search and episode rules
+      - name: Verify playlist, guide, server client and episode rules
         run: bash android-tv-launcher/tests/run-core-tests.sh
-      - name: Verify bundled free VOD providers
-        run: |
-          python -m pip install requests==2.32.5 six==1.17.0
-          python android-tv-launcher/tests/test_free_vod.py
-          python android-tv-launcher/tests/test_primewire.py
-          python android-tv-launcher/tests/test_scraper_loader.py
       - name: Build APK and run Android lint
         run: gradle -p android-tv-launcher --no-daemon assembleDebug assembleRelease lintDebug lintRelease testDebugUnitTest assembleDebugAndroidTest
       - name: Inspect release native architecture and stripped sections
@@ -126,50 +120,6 @@ jobs:
             android-tv-launcher/app/build/reports/tv-screenshots/
           if-no-files-found: ignore
 
-  vod-recovery-tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools'
-      - uses: gradle/actions/setup-gradle@v5
-        with:
-          gradle-version: '9.6.0'
-      - name: Enable emulator acceleration
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Verify focused movie recovery and managed sessions
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 28
-          arch: x86_64
-          profile: tv_1080p
-          disable-animations: true
-          script: ORG_GRADLE_PROJECT_moviehubAbi=x86_64 bash android-tv-launcher/tests/run-vod-recovery-tests.sh
-      - name: List failed device tests
-        if: failure()
-        run: python3 android-tv-launcher/tests/report-test-failures.py android-tv-launcher/app/build/outputs/androidTest-results
-      - name: Upload device test reports
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: vod-recovery-device-tests
-          path: |
-            android-tv-launcher/app/build/reports/vod-recovery/
-            android-tv-launcher/app/build/reports/tv-screenshots/
-          if-no-files-found: ignore
-
   signed-compatibility:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -245,84 +195,6 @@ jobs:
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/compatibility-signing.jks"
-
-  free-vod-live-probe:
-    runs-on: ubuntu-latest
-    timeout-minutes: 7
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Install source probe dependencies
-        run: python -m pip install requests==2.32.5 six==1.17.0
-      - name: Probe public provider availability without logging stream URLs
-        # External availability is diagnostic, never a substitute for playback fixtures.
-        continue-on-error: true
-        run: timeout 330s python -u android-tv-launcher/tests/probe-free-vod.py
-
-  fourk-provider-smoke:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Install source probe dependencies
-        run: python -m pip install requests==2.32.5 six==1.17.0
-      - name: Check live 4KHDHub film extraction
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          timeout 170s python -u android-tv-launcher/tests/probe-free-vod.py \
-            --stop-after-first --provider native:fourkhdhub --movie Psycho 1960 tt0054215 539 | tee fourkhdhub-smoke.jsonl
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          rows = [json.loads(line) for line in Path('fourkhdhub-smoke.jsonl').read_text().splitlines()]
-          if not any(row.get('provider') == 'native:fourkhdhub' and row.get('streams', 0) > 0
-                     for row in rows):
-              raise SystemExit('4KHDHub live source extraction not established')
-          PY
-      - name: Check live UHDMovies film extraction
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          timeout 170s python -u android-tv-launcher/tests/probe-free-vod.py \
-            --provider native:uhdmovies --movie 'Spider-Man: Brand New Day' 2026 tt22084616 969681 | tee uhdmovies-smoke.jsonl
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          rows = [json.loads(line) for line in Path('uhdmovies-smoke.jsonl').read_text().splitlines()]
-          if not any(row.get('provider') == 'native:uhdmovies' and row.get('streams', 0) > 0
-                     for row in rows):
-              raise SystemExit('UHDMovies live source extraction not established')
-          PY
-      - name: Require actual sources from both live sites
-        # The earlier run timed out on 4KHDHub but appeared green because the
-        # diagnostic steps were continue-on-error. Do not call that verified.
-        run: |
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          for provider, filename in (
-              ('native:fourkhdhub', 'fourkhdhub-smoke.jsonl'),
-              ('native:uhdmovies', 'uhdmovies-smoke.jsonl'),
-          ):
-              file = Path(filename)
-              rows = [json.loads(line) for line in file.read_text().splitlines()] if file.exists() else []
-              if not any(row.get('provider') == provider and row.get('streams', 0) > 0 for row in rows):
-                  raise SystemExit(provider + ': live source extraction not verified')
-          print('Both sites returned at least one validated media source.')
-          PY
-      - name: Upload redacted 4K extraction reports
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: fourk-provider-smoke
-          path: '*-smoke.jsonl'
-          if-no-files-found: warn
 
   experimental-device-tests:
     runs-on: ubuntu-latest

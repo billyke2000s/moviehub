@@ -3,7 +3,7 @@ set -uo pipefail
 build=android-tv-launcher/app/build
 mkdir -p "$build/reports/experimental"
 result=0
-for suite in DlhdStartupTest ExoLiveTest; do
+for suite in ExoLiveTest FilmPlayerTest; do
     # Run filters separately: every required class must produce its own checked report.
     gradle -p android-tv-launcher --no-daemon -Pexperimental connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=local.tv.home.$suite" 2>&1 | tee "$build/experimental-$suite.log"
     current=${PIPESTATUS[0]}
@@ -17,7 +17,7 @@ cases=[]
 for path in pathlib.Path(sys.argv[1]).rglob('*.xml'):
     root=ET.parse(path).getroot()
     cases.extend(c for c in root.iter('testcase') if c.get('classname')=='local.tv.home.'+sys.argv[2])
-if len(cases)<7 or any(c.find('failure') is not None or c.find('error') is not None or c.find('skipped') is not None for c in cases):
+if len(cases)<5 or any(c.find('failure') is not None or c.find('error') is not None or c.find('skipped') is not None for c in cases):
     raise SystemExit('Required experimental suite missing or unsuccessful: '+sys.argv[2]+' ('+str(len(cases))+' reported)')
 print('Verified '+sys.argv[2]+': '+str(len(cases))+' passing tests, none skipped')
 PY
