@@ -103,7 +103,7 @@ final class ChannelGuideStore {
             if (
                 prefix != null &&
                 !prefix.equals("nativepluto:") &&
-                !prefix.equals("enginefls:")
+                !(prefix.startsWith("engine") && prefix.endsWith(":"))
             ) {
                 throw new IllegalArgumentException("Unknown native guide");
             }
@@ -219,7 +219,7 @@ final class ChannelGuideStore {
         // country-confirmed channel may use XMLTV by name; never attach another country's guide.
         List<String> keys = new ArrayList<>();
         if (
-            row.epg.startsWith("enginefls:") ||
+            row.epg.startsWith("engine") ||
             row.epg.matches("pluto:[0-9a-f]{24}\\.[a-z]{2}")
         ) keys.add(EpgMatch.key(row.epg));
         String own = EpgLookup.country(row.epg, row.name, row.group, row.source, country);

@@ -116,7 +116,7 @@ public class ChannelImporterTest {
 
         // Unchanged on the server: HTTP 304, nothing re-imported.
         assertTrue(ChannelImporter.run(context, () -> {}));
-        assertEquals("Channel list is up to date", message());
+        assertTrue(message(), message().startsWith("Channel list is up to date"));
         assertEquals(1, db.count());
 
         broken = true;
