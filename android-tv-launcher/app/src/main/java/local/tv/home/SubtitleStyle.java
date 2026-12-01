@@ -1,12 +1,9 @@
 package local.tv.home;
 
-import java.util.Arrays;
-import java.util.List;
-
 /**
  * How subtitles look, chosen in Settings → Playback: their size and an optional dark background,
- * as streaming apps offer. Pure, so it is core-tested; films apply it as LibVLC options
- * ({@link PlayerOptions#film}) and Live TV to Media3's subtitle view ({@link ExoLive}).
+ * as streaming apps offer. Pure, so it is core-tested; films and Live TV apply it to Media3's
+ * subtitle view ({@link ExoLive#styleSubtitles}).
  */
 final class SubtitleStyle {
 
@@ -35,14 +32,6 @@ final class SubtitleStyle {
 
     static String name(int saved) {
         return NAMES[index(saved)];
-    }
-
-    /** LibVLC options: VLC 3's subtitle text scale, and its freetype renderer's background. */
-    static List<String> vlcOptions(int saved, boolean background) {
-        return Arrays.asList(
-            "--sub-text-scale=" + percent(saved),
-            "--freetype-background-opacity=" + (background ? BACKGROUND_OPACITY : 0)
-        );
     }
 
     /** Media3's subtitle view size: its default fraction of the picture height, scaled. */

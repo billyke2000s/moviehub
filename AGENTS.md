@@ -3,9 +3,9 @@
 This is the one rulebook for every AI tool (Claude, ChatGPT/Codex, Gemini, Copilot, Cursor). The
 tool-specific files only point here. Do not copy these rules into another file; change them here.
 
-**Fixing a broken source (a `[broken source]` issue)?** Follow
-[docs/FIX_A_BROKEN_SOURCE.md](docs/FIX_A_BROKEN_SOURCE.md) only. Do not read the large documents
-below for that job. A fix counts only when the live probe finds streams again.
+**Links and sources are not in this app.** The box asks the owner's MovieHub server for its
+channel list, guide and film links ([docs/SERVER_API.md](docs/SERVER_API.md)); fixing a broken
+source is server work. Do not add scraping or link-finding code to the app.
 
 Read [AI working rules](docs/AI_WORKING_RULES.md), [ARCHITECTURE.md](ARCHITECTURE.md),
 [TESTING.md](TESTING.md) and [STATUS.md](STATUS.md) before changing code. Use the
@@ -63,16 +63,18 @@ ARM variants go in one APK?" is a question until the owner requests that packagi
 
 ## 3. Compatibility and size are release contracts
 
-- The standard APK contains **both `armeabi-v7a` and `arm64-v8a` in the same APK**
-  (`moviehubAbi=arm`). Single-ABI diagnostic builds remain available; `moviehubAbi=x86_64` is for
-  emulators only and is never published to the normal feed. Check the current Gradle configuration
-  rather than copying an old command.
+- The standard APK must install on **both `armeabi-v7a` and `arm64-v8a`** firmware. Since the slim
+  app it has no native code, which covers both; if native code is ever added, both ARM ABIs go in
+  the same APK (`moviehubAbi=arm`). `moviehubAbi=x86_64` is for emulators only and is never
+  published to the normal feed. Check the current Gradle configuration rather than copying an old
+  command.
 - Never infer firmware app support from a CPU model. The owner's S905X5M box runs 32-bit Android
   firmware: 1.0.17 removed ARM32 based on the processor model and could not be installed; 1.0.18
   restored both ABIs. Use device-reported ABIs or the owner's firmware information.
-- Before publishing, inspect the built signed APK, not the `abiFilters` text. The existing inspector
-  requires both ARM directories, matching native-library coverage and stripped debug sections. Keep
-  those checks unless the owner changes the target.
+- Before publishing, inspect the built signed APK, not the `abiFilters` text. The inspector accepts
+  an APK with no native libraries; when there are any, it requires both ARM directories, matching
+  native-library coverage and stripped debug sections. Keep those checks unless the owner changes
+  the target.
 - Do not drop an architecture, engine, codec, Python, VLC, provider runtime or feature to meet a size
   target unless the owner asked for that trade-off.
 
@@ -219,17 +221,6 @@ Scale this to the task.
 
 ## Adding sources
 
-New source URLs go in two marked lists, each empty until filled in. Add a line there and change
-nothing else:
-
-- Films and series (Stremio-style stream providers): `DefaultSourceProviders.EXTRA` in
-  `android-tv-launcher/app/src/main/java/local/tv/home/DefaultSourceProviders.java`. One
-  `https://…/manifest.json` per line, separated by commas, with no comma after the last one.
-- TV channel lists (M3U playlists): `FreeChannels.EXTRA` in
-  `android-tv-launcher/app/src/main/java/local/tv/home/FreeChannels.java`. One
-  `{ "id", "Name", "https://…" },` per line. The id is stored with each channel: short, lower case,
-  unique, never changed, and not `xtream`, `m3u`, `fta` or `free`.
-
-Only add public URLs that carry no account details (AGENTS.md: never commit credentials or
-provider URLs with account details). Account-based providers (Premiumize, Xtream, a personal M3U)
-are entered in the app's Settings instead.
+Sources are added on the MovieHub server, not in this app. The app has no source lists, provider
+modules or account-based providers; do not add any. Never commit credentials or server addresses
+and tokens.

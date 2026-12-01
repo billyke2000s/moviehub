@@ -33,12 +33,10 @@ public class PhoneModeTest {
 
     @Before
     public void start() throws Exception {
-        free = prefs.getString(FreeChannels.PREF, null);
         updates = prefs.getBoolean("autoUpdates", true);
         prefs
             .edit()
             .remove(DeviceMode.PREF)
-            .putString(FreeChannels.PREF, "off")
             .putBoolean("autoUpdates", false)
             .commit();
         ChannelDatabase db = ChannelDatabase.get(context);
@@ -62,8 +60,6 @@ public class PhoneModeTest {
             .edit()
             .putString(DeviceMode.PREF, DeviceMode.TV)
             .putBoolean("autoUpdates", updates);
-        if (free == null) edit.remove(FreeChannels.PREF);
-        else edit.putString(FreeChannels.PREF, free);
         edit.commit();
         LiveZapper.session = null;
         ChannelDatabase.get(context).clear();

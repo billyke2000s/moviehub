@@ -13,13 +13,13 @@ import android.widget.TextView;
 /**
  * Builds the player's on-screen controls: the title and download speed at the top, the timeline
  * and flat icon controls at the bottom, and the "Press Back again" hint. Split out of
- * {@link VlcPlaybackActivity}, whose fields it fills in.
+ * {@link FilmPlayerActivity}, whose fields it fills in.
  */
 final class PlayerOverlay {
 
     private PlayerOverlay() {}
 
-    static void build(VlcPlaybackActivity a, FrameLayout root) {
+    static void build(FilmPlayerActivity a, FrameLayout root) {
         // Streaming-app layout: the title on a shade at the top; at the bottom a full-width
         // timeline with the time on the right, then play controls on the left and options on
         // the right. The whole overlay hides together.
@@ -83,9 +83,9 @@ final class PlayerOverlay {
                 }
 
                 public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
-                    if (fromUser && a.player != null && a.player.isSeekable()) {
+                    if (fromUser && a.seekable()) {
                         // Moving along the bar jumps once, when it stops, not at every step.
-                        long length = a.player.getLength();
+                        long length = a.length();
                         a.showSkipTarget(a.skips.moveTo((length * value) / 1000, length), length);
                         a.revealControls();
                     }
@@ -150,7 +150,7 @@ final class PlayerOverlay {
     }
 
     /** A slim rounded timeline in the accent colour with a white dot, like streaming apps. */
-    private static void styleTimeline(VlcPlaybackActivity a, int accent) {
+    private static void styleTimeline(FilmPlayerActivity a, int accent) {
         android.graphics.drawable.GradientDrawable track = new android.graphics.drawable.GradientDrawable();
         track.setColor(0x4dffffff);
         track.setCornerRadius(a.dp(3));
@@ -182,7 +182,7 @@ final class PlayerOverlay {
         a.timeline.setPadding(a.dp(7), 0, a.dp(7), 0);
     }
 
-    private static TextView label(VlcPlaybackActivity a) {
+    private static TextView label(FilmPlayerActivity a) {
         TextView t = new TextView(a);
         t.setTextColor(Color.WHITE);
         t.setTextSize(16);
@@ -195,7 +195,7 @@ final class PlayerOverlay {
      * description names it for accessibility and tests.
      */
     private static View add(
-        VlcPlaybackActivity a,
+        FilmPlayerActivity a,
         LinearLayout parent,
         int icon,
         String label,
@@ -239,26 +239,6 @@ final class PlayerOverlay {
         lp.rightMargin = a.dp(18);
         parent.addView(item, lp);
         return item;
-    }
-
-    /**
-     * How fast the player is reading the stream, in megabits per second, or -1. LibVLC 3 reports
-     * the input rate in bytes per microsecond (VLC's desktop app shows it × 8000 as kb/s; VLC for
-     * Android × 8 × 1024 as kb/s), so × 8 gives megabits per second. Once the player's small
-     * buffer is full this follows the stream's bitrate rather than the connection's top speed.
-     */
-    static float downloadSpeed(org.videolan.libvlc.MediaPlayer player) {
-        if (player == null) return -1;
-        var media = player.getMedia();
-        if (media == null) return -1;
-        try {
-            var stats = media.getStats();
-            return stats == null ? -1 : stats.inputBitrate * 8f;
-        } catch (RuntimeException e) {
-            return -1;
-        } finally {
-            media.release();
-        }
     }
 
     /** Time left as "1:02:03" or "2:03". */

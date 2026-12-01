@@ -305,6 +305,16 @@ final class ChannelDatabase extends SQLiteOpenHelper {
     }
 
     /** Throws to stop an import; the transaction is then rolled back. */
+    /** The name shown for where a channel copy came from, in the banner and the Sources panel. */
+    static String sourceName(Row row) {
+        String provider = "server".equals(row.source)
+            ? "MovieHub server"
+            : "legacy".equals(row.source)
+              ? "Saved list"
+              : row.source;
+        return row.sourceLabel.isEmpty() ? provider : provider + " \u00b7 " + row.sourceLabel;
+    }
+
     interface Cancel {
         void check() throws Exception;
     }
@@ -447,6 +457,17 @@ final class ChannelDatabase extends SQLiteOpenHelper {
         }
         if (out.isEmpty()) out.add(channel);
         return out;
+    }
+
+    boolean hasSource(String source) {
+        try (
+            Cursor c = getReadableDatabase().rawQuery(
+                "SELECT 1 FROM channels WHERE source=? LIMIT 1",
+                new String[] { source }
+            )
+        ) {
+            return c.moveToFirst();
+        }
     }
 
     int count() {

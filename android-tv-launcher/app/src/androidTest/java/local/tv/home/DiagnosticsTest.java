@@ -77,7 +77,7 @@ public class DiagnosticsTest {
                 assertEquals(tab.equals("Setup"), choice.isSelected());
             }
             assertTrue(shows(root, "Live TV player"));
-            assertTrue(shows(root, "Last film search"));
+            assertTrue(shows(root, "MovieHub server"));
             button(root, "Back").performClick();
         });
         remote.waitForIdleSync();

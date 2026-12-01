@@ -58,7 +58,7 @@ final class ExoMenus implements LiveMenus {
             (zapper.automaticSources() && !playing.isEmpty() ? " \u00b7 now " + playing : "") +
             " \u00b7 switches if a source fails";
         for (int i = 0; i < copies.size(); i++) {
-            String provider = AdapterSources.sourceName(copies.get(i));
+            String provider = ChannelDatabase.sourceName(copies.get(i));
             names[i + 1] =
                 (provider.isEmpty() ? "Source " + (i + 1) : provider) +
                 " \u00b7 " +

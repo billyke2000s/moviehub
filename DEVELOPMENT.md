@@ -10,8 +10,7 @@ files (CLAUDE.md, GEMINI.md, Cursor, Copilot) only point to it. Its PR template 
 - JDK 17
 - Android SDK 35 (platform `android-35`, build-tools `35.0.0` and `36.0.0`)
 - Gradle 9.6.0 with Android Gradle plugin 9.4.1 (the project has no Gradle wrapper; CI installs this version)
-- Python 3.11 on the build machine (Chaquopy 17.1.0 packages the free film/series providers into the APK)
-- Node 22 for the provider engine (`npm ci --ignore-scripts --prefix provider-engine`)
+- Node 22 only for formatting (prettier); the app has no Python or JavaScript at run time
 - An Android TV emulator or device for device tests (CI uses API 28, `tv_1080p` profile). The app's minimum is API 25 (Android 7.1, Fire TV Stick 4K 1st gen), but CI has no API 25
   emulator run
 
@@ -23,12 +22,10 @@ tried on the TV beside the real app. Those builds are published by `publish-expe
 
 ## Build
 
-Normal APKs include 32-bit ARM (`armeabi-v7a`) and 64-bit ARM (`arm64-v8a`).
-Use `-PmoviehubAbi=x86_64` only for emulator builds. Single-ABI diagnostic builds may explicitly
-select `armeabi-v7a` or `arm64-v8a`; the default `moviehubAbi=arm` ships both.
-A chip model does not establish the firmware app ABI. APK download size and total installed
-storage are different measurements; native compression is unchanged in 1.0.18.
-Install the pinned NDK with `sdkmanager 'ndk;27.2.12479018'` for native stripping.
+The slim app has no native code, so one APK installs on 32-bit (`armeabi-v7a`) and 64-bit
+(`arm64-v8a`) ARM firmware alike. The `moviehubAbi` switch (`arm` by default, `x86_64` for emulator
+builds) only matters if native code is added again. A chip model does not establish the firmware
+app ABI. The pinned NDK (`sdkmanager 'ndk;27.2.12479018'`) is still named in the Gradle file.
 
 ```sh
 gradle -p android-tv-launcher assembleDebug lintDebug

@@ -15,10 +15,9 @@ import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * Settings → Accounts: a QR code that opens a page on a phone (same Wi-Fi) for typing the account
- * details there instead of with the remote ({@link PhoneEntry}). TMDB, Xtream, M3U playlist and
- * Masqueradarr use it; Premiumize has its own sign-in ({@link PremiumizeLink}). What arrives fills
- * the screen's own boxes and goes through the same Connect check as typed details.
+ * Settings → Setup: a QR code that opens a page on a phone (same Wi-Fi) for typing the MovieHub
+ * server details or the TMDB key there instead of with the remote ({@link PhoneEntry}). What
+ * arrives fills the screen's own boxes and goes through the same check as typed details.
  */
 final class PhoneKeyPanel {
 
@@ -34,39 +33,23 @@ final class PhoneKeyPanel {
         "That is not a TMDB API Key (v3 auth). It has 32 letters and numbers."
     );
 
-    static final PhoneEntry.Page XTREAM = new PhoneEntry.Page(
-        "MovieHub \u00b7 Xtream login",
-        new String[] { "Server address", "Username", "Password" },
-        new boolean[] { false, false, true },
+    static final PhoneEntry.Page SERVER = new PhoneEntry.Page(
+        "MovieHub \u00b7 MovieHub server",
+        new String[] { "Server address", "Box token" },
+        new boolean[] { false, true },
         "",
         "",
-        "Use the details from your TV provider. The server address starts with http:// or https:// " +
-            "and may end with a port, such as :8080.",
-        "Fill in all three. The server address must start with http:// or https://."
+        "The server address starts with https:// or http:// and may end with a port, such as :8090.",
+        "Fill in both. The server address must start with http:// or https://."
     );
-
-    static PhoneEntry.Page playlist(String service) {
-        return new PhoneEntry.Page(
-            "MovieHub \u00b7 " + service,
-            new String[] { "Playlist link" },
-            new boolean[] { false },
-            "",
-            "",
-            "Paste the full link, starting with http:// or https://.",
-            "That is not a link. It must start with http:// or https://."
-        );
-    }
 
     /** The phone page for an account screen, or null when that account signs in another way. */
     static PhoneEntry.Page page(String service) {
         switch (service) {
             case "TMDB":
                 return TMDB;
-            case "Xtream":
-                return XTREAM;
-            case "M3U playlist":
-            case "Masqueradarr":
-                return playlist(service);
+            case SettingsScreens.SERVER:
+                return SERVER;
             default:
                 return null;
         }
@@ -79,10 +62,10 @@ final class PhoneKeyPanel {
         switch (service) {
             case "TMDB":
                 return values[0].matches("[0-9a-fA-F]{32}");
-            case "Xtream":
-                return link(values[0]) && values[1].length() <= 256 && values[2].length() <= 256;
+            case SettingsScreens.SERVER:
+                return link(values[0]) && values[1].length() <= 512;
             default:
-                return link(values[0]);
+                return false;
         }
     }
 

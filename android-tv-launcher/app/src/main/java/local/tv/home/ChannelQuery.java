@@ -50,23 +50,4 @@ final class ChannelQuery {
             throw new IllegalStateException(e);
         }
     }
-
-    /** Builds an Xtream live stream URL. Credentials are path-encoded; the stream id must be numeric. */
-    static String xtreamUrl(String server, String username, String password, String streamId, String format) {
-        if (streamId == null || !streamId.matches("[0-9]+")) throw new IllegalArgumentException(
-            "Invalid stream id"
-        );
-        String extension = "m3u8".equals(format) ? "m3u8" : "ts";
-        return (
-            server +
-            "/live/" +
-            Network.path(username) +
-            "/" +
-            Network.path(password) +
-            "/" +
-            streamId +
-            "." +
-            extension
-        );
-    }
 }

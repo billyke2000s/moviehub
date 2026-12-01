@@ -8,15 +8,18 @@ import java.util.Locale;
  * The problems the family Help page shows (Settings → System → Help). Plain Java, so the rules are
  * checked without a device.
  *
- * <p>Only problems the person at the TV can fix themselves are listed, each with one fix. Problems
- * only the owner can fix (servers, providers, accounts) are never shown here: they are in Settings
- * → Setup → Engineer view. A vague "something is wrong" is never shown either.
+ * <p>Only problems the person at the TV can act on are listed, each with one fix. The one exception
+ * is the MovieHub server: when it is not answering, Help says so plainly, so nobody thinks the box
+ * itself is broken. Technical details are in Settings → Setup → Engineer view. A vague "something
+ * is wrong" is never shown.
  */
 final class HelpChecks {
 
     /** What a problem's one button does. */
     enum Fix {
         WIFI_SETTINGS,
+        CHECK_SERVER,
+        SET_UP_SERVER,
         LOWER_QUALITY,
         STORAGE_SETTINGS,
         UPDATE,
@@ -35,8 +38,20 @@ final class HelpChecks {
         }
     }
 
+    /** What the box knows about the MovieHub server. */
+    enum Server {
+        UNKNOWN,
+        NOT_SET_UP,
+        OFFLINE,
+        REFUSED,
+        OK,
+    }
+
     /** What the box knows about itself; filled in by the Help page. */
     static final class Facts {
+
+        /** The MovieHub server's state from its last check; UNKNOWN shows nothing. */
+        Server server = Server.UNKNOWN;
 
         /** The box has a network connection (Wi-Fi or cable). */
         boolean connected = true;
@@ -47,7 +62,7 @@ final class HelpChecks {
         float mbps = -1;
         /** Free and total space where MovieHub keeps its data; 0 total when unknown. */
         long freeBytes, totalBytes;
-        /** The quality automatic play prefers: 720, 1080 or 2160. */
+        /** The highest picture quality films ask for: 720, 1080 or 2160. */
         int preferredQuality = 1080;
         /** A newer MovieHub version is ready to install. */
         boolean updateReady;
@@ -73,7 +88,36 @@ final class HelpChecks {
                     Fix.WIFI_SETTINGS
                 )
             );
-        } else if (facts.mbps >= 0) {
+        } else if (facts.server == Server.NOT_SET_UP) {
+            out.add(
+                new Problem(
+                    "MovieHub isn't set up yet",
+                    "Live TV, films and series need a MovieHub server. Whoever looks after this box sets it up once.",
+                    "Set it up",
+                    Fix.SET_UP_SERVER
+                )
+            );
+        } else if (facts.server == Server.OFFLINE) {
+            out.add(
+                new Problem(
+                    "The MovieHub server isn't answering",
+                    "This box and its internet are fine. Films and new channels come back when the server does; " +
+                        "Home, your apps and channels already saved keep working.",
+                    "Check again",
+                    Fix.CHECK_SERVER
+                )
+            );
+        } else if (facts.server == Server.REFUSED) {
+            out.add(
+                new Problem(
+                    "The MovieHub server doesn't recognise this box",
+                    "Its box token was changed or removed. Whoever looks after this box can enter the new one.",
+                    "Enter it again",
+                    Fix.SET_UP_SERVER
+                )
+            );
+        }
+        if (facts.connected && facts.mbps >= 0) {
             boolean uhd = facts.preferredQuality >= 2160;
             float needed = uhd ? UHD_MBPS : HD_MBPS;
             if (facts.preferredQuality > 720 && facts.mbps < needed) out.add(

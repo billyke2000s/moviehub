@@ -40,10 +40,8 @@ public class MainActivity extends TvActivity implements LiveScreen.Owner {
     final SettingsScreens settingsScreens = new SettingsScreens(this);
     final Troubleshooting troubleshooting = new Troubleshooting(this);
     final HelpPage help = new HelpPage(this);
-    final CloudScreens cloudScreens = new CloudScreens(this);
     final SeriesScreens seriesScreens = new SeriesScreens(this);
     final AllApps appsScreen = new AllApps(this);
-    final SourcesScreen sources = new SourcesScreen(this);
 
     final ExecutorService io = Executors.newFixedThreadPool(3);
     final Handler handler = new Handler(Looper.getMainLooper());
@@ -364,8 +362,12 @@ public class MainActivity extends TvActivity implements LiveScreen.Owner {
         }
     }
 
+    /**
+     * Whether http:// media links may play. Every channel and film link now comes from the box's
+     * own MovieHub server, which may be on the home network without https, so they always may.
+     */
     boolean http() {
-        return prefs.getBoolean("http", false);
+        return true;
     }
 
     @Override
@@ -398,17 +400,12 @@ public class MainActivity extends TvActivity implements LiveScreen.Owner {
         } catch (Exception e) {
             Diagnostics.recovered("Scheduling channel refresh", e);
         }
-        try {
-            ScraperPackages.schedule(this);
-        } catch (Exception e) {
-            Diagnostics.recovered("Scheduling scraper updates", e);
-        }
         // The first time: TV or phone? Then the chosen layout.
         if (DeviceMode.chosen(this).isEmpty()) LayoutChooser.show(this);
         else LayoutChooser.open(this);
         // After the first frame, so the notice sits over Home.
         // First the free-provider question (once), then the safety notice.
-        handler.post(() -> ProviderSettings.askOnce(this, () -> SafetyNotice.showOnce(this)));
+        handler.post(() -> SafetyNotice.showOnce(this));
     }
 
     private void tvFullscreen() {
@@ -455,7 +452,7 @@ public class MainActivity extends TvActivity implements LiveScreen.Owner {
         super.onResume();
         if (getIntent().getBooleanExtra("bingeNext", false)) {
             getIntent().removeExtra("bingeNext");
-            handler.post(() -> SourcesScreen.Binge.next(this));
+            handler.post(() -> ServerPlayback.Binge.next(this));
             return;
         }
         Reminders.Reminder pending = Reminders.pending;
@@ -612,31 +609,23 @@ public class MainActivity extends TvActivity implements LiveScreen.Owner {
         }
     }
 
+    /** Plays a Live TV channel full screen (films and series go through {@link ServerPlayback}). */
     void play(String title, String url, String id, boolean live) {
-        play(title, url, id, live, null);
-    }
-
-    void play(String title, String url, String id, boolean live, JSONObject metadata) {
-        play(title, url, id, live, metadata, null);
-    }
-
-    void play(
-        String title,
-        String url,
-        String id,
-        boolean live,
-        JSONObject metadata,
-        VodSources.Session sources
-    ) {
         final String safe;
         try {
             safe = Playlist.networkUrl(url, http());
         } catch (Exception e) {
-            toast("Could not open this source. Check its address and your HTTP setting.");
+            toast("Could not open this channel. Check its address.");
             return;
         }
-        if (!live) try {
-            JSONObject record = new JSONObject().put("title", title).put("url", safe).put("id", id);
+        // Live TV plays on the one screen's ExoPlayer picture (LiveStage), never in a separate player.
+        stage.fullScreen(title, safe, id);
+    }
+
+    /** Records a film or episode in the playback history (Continue watching), off the screen thread. */
+    void saveRecent(String title, String id, JSONObject metadata) {
+        try {
+            JSONObject record = new JSONObject().put("title", title).put("id", id);
             if (metadata != null) {
                 record.put("tmdbId", metadata.optInt("tmdbId", metadata.optInt("id")));
                 for (String key : new String[] {
@@ -657,35 +646,12 @@ public class MainActivity extends TvActivity implements LiveScreen.Owner {
                 })
                     if (metadata.has(key)) record.put(key, metadata.get(key));
             }
-            // Saving goes through the encrypted store, so it runs off the screen thread and never
-            // delays the player opening.
+            // Saving goes through the encrypted store, so it never delays the player opening.
             io.execute(() -> saveRecent(record, id));
             Timings.mark("play");
         } catch (Exception e) {
+            // History failure must never prevent playback.
             Diagnostics.recovered("Saving recent playback", e);
-            /* History failure must never prevent playback. */
-        }
-        // Live TV plays on the one screen's ExoPlayer picture (LiveStage), never in a separate player.
-        if (live) {
-            stage.fullScreen(title, safe, id);
-            return;
-        }
-        if (sources != null && metadata != null) sources.expectedDuration =
-            FreeVodScreen.runtimeSeconds(metadata) * 1000L;
-        SeriesPlayback.restore(metadata);
-        SeriesPlayback.prefetch(this, metadata);
-        try {
-            startActivity(
-                new Intent(this, VlcPlaybackActivity.class)
-                    .putExtra("title", title)
-                    .putExtra("url", safe)
-                    .putExtra("id", id)
-                    .putExtra("vodSession", VodSources.remember(sources))
-                    .putExtra("episodeKey", metadata == null ? null : metadata.optString("episodeKey", null))
-                    .putExtra("titleKey", ResumePoint.titleKey(metadata))
-            );
-        } catch (Exception e) {
-            toast("Playback could not be started");
         }
     }
 }

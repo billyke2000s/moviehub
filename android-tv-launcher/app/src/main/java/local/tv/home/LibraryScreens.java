@@ -14,7 +14,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.json.*;
 
-/** My List, Continue Watching and saved provider libraries. */
+/** My List and Continue Watching. */
 final class LibraryScreens {
 
     private static final String[] SORTS = { "Recently added", "Title A–Z", "Title Z–A" };
@@ -418,64 +418,4 @@ final class LibraryScreens {
         activity.catalogues.rows(kind);
     }
 
-    void mediaRow(
-        LinearLayout target,
-        String title,
-        String description,
-        String action,
-        Runnable run,
-        Runnable more
-    ) {
-        mediaRow(target, title, description, action, run, more, -1);
-    }
-
-    /**
-     * A list row for a saved source, cloud file or transfer: select runs {@code run}; holding Select
-     * or pressing Menu runs {@code more}. {@code progress} from 0 to 1 adds a bar; -1 for none.
-     */
-    void mediaRow(
-        LinearLayout target,
-        String title,
-        String description,
-        String action,
-        Runnable run,
-        Runnable more,
-        float progress
-    ) {
-        LinearLayout card = activity.listRow();
-        card.setPadding(activity.dp(20), activity.dp(12), activity.dp(20), activity.dp(12));
-        LinearLayout copy = activity.vertical();
-        TextView name = activity.rowText(title, 17, false, 2);
-        name.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
-        copy.addView(name);
-        if (description != null && !description.isEmpty()) copy.addView(
-            activity.rowText(description, 13, true, 1)
-        );
-        if (progress >= 0) {
-            LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(-1, activity.dp(4));
-            bar.topMargin = activity.dp(6);
-            copy.addView(activity.progress(progress), bar);
-        }
-        card.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView next = activity.rowText(action + (more != null ? "   ⋯" : ""), 15, false, 1);
-        LinearLayout.LayoutParams nextLayout = new LinearLayout.LayoutParams(-2, -2);
-        nextLayout.leftMargin = activity.dp(16);
-        card.addView(next, nextLayout);
-        activity.styleListRow(card, false);
-        card.setOnClickListener(v -> run.run());
-        if (more != null) {
-            card.setOnLongClickListener(v -> {
-                more.run();
-                return true;
-            });
-            card.setOnKeyListener((v, key, event) -> {
-                if (key != android.view.KeyEvent.KEYCODE_MENU) return false;
-                if (event.getAction() == android.view.KeyEvent.ACTION_UP) more.run();
-                return true;
-            });
-        }
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = activity.dp(8);
-        target.addView(card, lp);
-    }
 }

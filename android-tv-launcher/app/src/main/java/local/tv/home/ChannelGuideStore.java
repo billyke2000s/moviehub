@@ -76,11 +76,6 @@ final class ChannelGuideStore {
     }
 
     /** Replaces the whole programme guide in one transaction; a failed download keeps the old one. */
-    private static boolean knownEngineGuide(String prefix) {
-        for (String id : ProviderBroker.IDS) if (prefix.equals(AdapterSources.source(id) + ":")) return true;
-        return false;
-    }
-
     class GuideWriter {
 
         private final SQLiteDatabase db = getWritableDatabase();
@@ -108,8 +103,7 @@ final class ChannelGuideStore {
             if (
                 prefix != null &&
                 !prefix.equals("nativepluto:") &&
-                !prefix.equals("enginefls:") &&
-                !knownEngineGuide(prefix)
+                !(prefix.startsWith("engine") && prefix.endsWith(":"))
             ) {
                 throw new IllegalArgumentException("Unknown native guide");
             }
@@ -225,8 +219,7 @@ final class ChannelGuideStore {
         // country-confirmed channel may use XMLTV by name; never attach another country's guide.
         List<String> keys = new ArrayList<>();
         if (
-            row.epg.startsWith("enginefls:") ||
-            knownEngineGuide(row.epg.substring(0, row.epg.indexOf(':') + 1)) ||
+            row.epg.startsWith("engine") ||
             row.epg.matches("pluto:[0-9a-f]{24}\\.[a-z]{2}")
         ) keys.add(EpgMatch.key(row.epg));
         String own = EpgLookup.country(row.epg, row.name, row.group, row.source, country);

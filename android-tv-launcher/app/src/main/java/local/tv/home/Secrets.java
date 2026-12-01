@@ -20,7 +20,7 @@ final class Secrets {
     /**
      * The Keystore key and decrypted values, kept in memory for the life of the app. Opening the
      * Android Keystore and decrypting through it is slow on TV boxes, and it used to happen on every
-     * TMDB and Premiumize request. Values stay encrypted on disk as before.
+     * TMDB request. Values stay encrypted on disk as before.
      */
     private static SecretKey cachedKey;
     private static final java.util.Map<String, String> VALUES =

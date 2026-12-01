@@ -1,21 +1,22 @@
 package local.tv.home;
 
 import android.os.SystemClock;
+import androidx.annotation.OptIn;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.ui.AspectRatioFrameLayout;
 import java.util.ArrayList;
 import java.util.List;
-import org.videolan.libvlc.Media;
-import org.videolan.libvlc.MediaPlayer;
-import org.videolan.libvlc.interfaces.IMedia;
 
 /**
- * The player's side panels: audio and subtitle tracks, video track, playback speed, picture size,
- * subtitle timing and the sleep timer. Split out of {@link VlcPlaybackActivity}.
+ * The film player's side panels: audio and subtitle tracks, video quality, picture size, the
+ * sleep timer and "Try another link". Split out of {@link FilmPlayerActivity}.
  */
+@OptIn(markerClass = UnstableApi.class)
 final class PlayerMenus {
 
-    private final VlcPlaybackActivity a;
+    private final FilmPlayerActivity a;
 
-    PlayerMenus(VlcPlaybackActivity activity) {
+    PlayerMenus(FilmPlayerActivity activity) {
         a = activity;
     }
 
@@ -26,123 +27,70 @@ final class PlayerMenus {
     /** Audio and subtitles on one panel, as streaming apps do: both lists, the current ones ticked. */
     void audioAndSubtitles() {
         if (!ready()) return;
-        MediaPlayer.TrackDescription[] audio = tracksOrNone(a.player.getAudioTracks());
-        MediaPlayer.TrackDescription[] subtitles = tracksOrNone(a.player.getSpuTracks());
+        List<String> audio = ExoLiveTracks.audioTracks(a.player);
+        List<String> subtitles = new ArrayList<>();
+        subtitles.add("Off");
+        subtitles.addAll(ExoLiveTracks.subtitleTracks(a.player));
         a.dialogOpen = true;
         SidePanel.of(a, "Audio & Subtitles")
             .group(
                 "Audio",
-                names(audio, 1),
-                indexOf(audio, a.player.getAudioTrack()),
+                audio.toArray(new String[0]),
+                ExoLiveTracks.selectedAudioTrack(a.player),
                 "No audio tracks reported yet",
                 which -> {
-                    if (ready()) a.player.setAudioTrack(audio[which].id);
+                    if (ready()) ExoLiveTracks.selectAudioTrack(a.player, which);
                 }
             )
             .group(
                 "Subtitles",
-                names(subtitles, 2),
-                indexOf(subtitles, a.player.getSpuTrack()),
+                subtitles.toArray(new String[0]),
+                ExoLiveTracks.selectedSubtitleTrack(a.player) + 1,
                 "This video has no subtitles",
                 which -> {
-                    if (ready()) a.player.setSpuTrack(subtitles[which].id);
+                    if (ready()) ExoLiveTracks.selectSubtitleTrack(a.player, which - 1);
                 }
             )
             .onDismiss(a::panelClosed)
             .show();
     }
 
-    private static MediaPlayer.TrackDescription[] tracksOrNone(MediaPlayer.TrackDescription[] tracks) {
-        return tracks == null ? new MediaPlayer.TrackDescription[0] : tracks;
-    }
-
-    private String[] names(MediaPlayer.TrackDescription[] tracks, int type) {
-        String[] names = new String[tracks.length];
-        for (int i = 0; i < names.length; i++) names[i] = trackName(tracks[i], type);
-        return names;
-    }
-
-    /** The menu position of the native track {@code id}, or -1. */
-    private static int indexOf(MediaPlayer.TrackDescription[] tracks, int id) {
-        for (int i = 0; i < tracks.length; i++) if (tracks[i].id == id) return i;
-        return -1;
-    }
-
+    /** The Video button: the picture qualities the link offers, or a way to try another link. */
     void resolution() {
         if (!ready()) return;
-        Media.VideoTrack track = a.player.getCurrentVideoTrack();
-        String size = track == null ? "Resolution unavailable" : track.width + " × " + track.height;
-        MediaPlayer.TrackDescription[] choices = a.player.getVideoTracks();
-        if (choices == null || choices.length < 2) {
+        String size = a.videoSize();
+        List<String> tracks = ExoLiveTracks.videoTracks(a.player);
+        if (tracks.size() < 2) {
             a.dialogOpen = true;
-            SidePanel panel = SidePanel.of(a, "Video · " + size).message(
-                "This source has one picture quality. Choose a different source for another resolution."
-            );
-            if (a.vod != null && a.vod.hasChoices()) panel.action(
-                "Choose another source",
-                this::chooseVodSource
-            );
-            panel.action("Close", null).onDismiss(a::panelClosed).show();
+            SidePanel.of(a, "Video · " + size)
+                .message("This link has one picture quality. Try another link for a different one.")
+                .action("Try another link", () -> a.nextLink("viewer"))
+                .action("Close", null)
+                .onDismiss(a::panelClosed)
+                .show();
             return;
         }
-        chooseTracks(choices, a.player.getVideoTrack(), 0, "Video · " + size);
-    }
-
-    void chooseTracks(MediaPlayer.TrackDescription[] choices, int current, int type, String title) {
-        String[] names = new String[choices.length];
-        int selected = -1;
-        for (int i = 0; i < names.length; i++) {
-            names[i] = trackName(choices[i], type);
-            if (choices[i].id == current) selected = i;
-        }
-        a.dialogOpen = true;
-        SidePanel.of(a, title)
-            .choices(names, selected, which -> {
-                if (ready()) {
-                    int choice = choices[which].id;
-                    if (type == 2) a.player.setSpuTrack(choice);
-                    else if (type == 1) a.player.setAudioTrack(choice);
-                    else a.player.setVideoTrack(choice);
-                }
-            })
-            .onDismiss(a::panelClosed)
-            .show();
-    }
-
-    /** Match the native track ID and type, never the menu position or current track. */
-    String trackName(MediaPlayer.TrackDescription choice, int type) {
-        String name = choice.id < 0 ? "Off" : choice.name;
-        if (choice.id < 0 || type == 2 || !ready()) return name;
-        IMedia media = a.player.getMedia();
-        if (media == null) return name;
-        try {
-            int nativeType = type == 1 ? IMedia.Track.Type.Audio : IMedia.Track.Type.Video;
-            for (int i = 0; i < media.getTrackCount(); i++) {
-                IMedia.Track track = media.getTrack(i);
-                if (track != null && track.id == choice.id && track.type == nativeType) {
-                    return MediaFormats.append(
-                        name,
-                        choice.id,
-                        type == 1,
-                        track.fourcc,
-                        track.codec,
-                        track.originalCodec
-                    );
-                }
+        String[] names = new String[tracks.size() + 1];
+        names[0] = "Automatic (recommended)";
+        for (int i = 0; i < tracks.size(); i++) names[i + 1] = tracks.get(i);
+        options(
+            "Video · " + size,
+            names,
+            a.manualVideo ? ExoLiveTracks.selectedVideoTrack(a.player) + 1 : 0,
+            which -> {
+                if (!ready()) return;
+                a.manualVideo = which > 0;
+                if (which == 0) ExoLiveTracks.automaticVideo(a.player);
+                else ExoLiveTracks.selectVideoTrack(a.player, which - 1);
             }
-        } catch (RuntimeException error) {
-            Diagnostics.recovered("Reading track format", error);
-        } finally {
-            media.release();
-        }
-        return name;
+        );
     }
 
     /** The More button: the film's playback options. */
     void moreControls() {
         List<String> labels = new ArrayList<>();
+        labels.add("Try another link");
         labels.add("Picture size");
-        labels.add("Subtitle timing");
         labels.add(
             a.sleepAt > 0
                 ? "Sleep timer · " +
@@ -150,14 +98,12 @@ final class PlayerMenus {
                       " min left"
                 : "Sleep timer"
         );
-        if (a.vod != null && a.vod.hasChoices()) labels.add(0, "Sources");
         a.dialogOpen = true;
         SidePanel panel = SidePanel.of(a, "Playback options").onDismiss(a::panelClosed);
         for (String label : labels)
             panel.option(label, () -> {
-                if (label.equals("Sources")) chooseVodSource();
+                if (label.equals("Try another link")) a.nextLink("viewer");
                 else if (label.equals("Picture size")) choosePicture();
-                else if (label.equals("Subtitle timing")) subtitleTiming();
                 else chooseSleep();
             });
         panel.show();
@@ -168,40 +114,22 @@ final class PlayerMenus {
         SidePanel.of(a, title).choices(labels, selected, action).onDismiss(a::panelClosed).show();
     }
 
+    /** How the picture fills the screen: as made (bars kept), zoomed to fill, or stretched. */
     void choosePicture() {
-        String[] aspects = { null, "16:9", "4:3", "21:9" };
+        int[] modes = {
+            AspectRatioFrameLayout.RESIZE_MODE_FIT,
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+            AspectRatioFrameLayout.RESIZE_MODE_FILL,
+        };
         int selected = 0;
-        for (int i = 1; i < aspects.length; i++) if (aspects[i].equals(a.aspect)) selected = i;
-        options("Picture size", new String[] { "Original · Fit", "16:9", "4:3", "21:9" }, selected, which -> {
-            a.aspect = aspects[which];
-            if (ready()) {
-                a.player.setScale(0);
-                a.player.setAspectRatio(a.aspect);
-            }
-        });
-    }
-
-    void subtitleTiming() {
-        subtitleTiming(0);
-    }
-
-    /** Stays open while adjusting (Back closes it), with the current offset in the title. */
-    private void subtitleTiming(int focus) {
-        if (!ready()) return;
-        long delay = a.player.getSpuDelay();
-        long ms = delay / 1000;
+        for (int i = 0; i < modes.length; i++) if (modes[i] == a.resizeMode) selected = i;
         options(
-            "Subtitle timing \u00b7 " +
-                (ms == 0
-                    ? "in sync"
-                    : String.format(java.util.Locale.ROOT, "%+d ms", ms) +
-                      (ms < 0 ? " (earlier)" : " (later)")),
-            new String[] { "Earlier by 250 ms", "Later by 250 ms", "Reset timing" },
-            focus,
+            "Picture size",
+            new String[] { "Original · Fit", "Zoom to fill", "Stretch" },
+            selected,
             which -> {
-                if (!ready()) return;
-                a.player.setSpuDelay(which == 2 ? 0 : delay + (which == 0 ? -250000 : 250000));
-                subtitleTiming(which);
+                a.resizeMode = modes[which];
+                if (a.picture != null) a.picture.setResizeMode(a.resizeMode);
             }
         );
     }
@@ -213,7 +141,7 @@ final class PlayerMenus {
         if (a.sleepAt == 0) sleepChoice = 0;
         long left = a.sleepAt == 0 ? 0 : Math.max(1, (a.sleepAt - SystemClock.elapsedRealtime()) / 60000);
         options(
-            a.sleepAt == 0 ? "Sleep timer" : "Sleep timer \u00b7 " + left + " min left",
+            a.sleepAt == 0 ? "Sleep timer" : "Sleep timer · " + left + " min left",
             new String[] { "Off", "15 minutes", "30 minutes", "60 minutes", "90 minutes" },
             sleepChoice,
             which -> {
@@ -224,29 +152,5 @@ final class PlayerMenus {
                 if (a.sleepAt > 0) a.overlayHandler.postDelayed(a.sleep, minutes[which] * 60000L);
             }
         );
-    }
-
-    /** Automatic is the default; a manual choice stays selected until Auto or another channel. */
-    void chooseVodSource() {
-        if (a.vod == null) return;
-        var entries = a.vod.queue.sources();
-        // Which website answered what is in Settings → Setup → Engineer view, not in this list.
-        String[] names = new String[entries.size() + 1];
-        // Picking a source by hand keeps later switches to that provider's links (VodPlayback.select),
-        // so say so, and how to go back to switching between every source.
-        names[0] = a.vod.automaticSources()
-            ? "Automatic (recommended) \u00b7 switches if a source fails"
-            : "Manual · only switches between this provider's links · choose to make it Automatic";
-        // Separate sources can share a name; number the repeats so they can be told apart.
-        List<String> labels = new ArrayList<>();
-        for (var entry : entries) labels.add(entry.label);
-        labels = PlainWords.numberRepeats(labels);
-        for (int i = 0; i < entries.size(); i++) names[i + 1] =
-            labels.get(i) + (i == a.vod.activeIndex() ? " \u00b7 Playing" : "");
-        options("Sources", names, a.vod.automaticSources() ? 0 : a.vod.activeIndex() + 1, which -> {
-            if (a.vod == null) return;
-            if (which == 0) a.vod.automatic();
-            else a.vod.select(which - 1);
-        });
     }
 }

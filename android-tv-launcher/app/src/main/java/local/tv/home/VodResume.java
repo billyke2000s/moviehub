@@ -2,7 +2,7 @@ package local.tv.home;
 
 import org.json.JSONObject;
 
-/** Resume a title/episode using fresh provider results; a saved stream URL is never its identity. */
+/** Resume a title or episode: fresh TMDB details, then a fresh link from the MovieHub server. */
 final class VodResume {
 
     private VodResume() {}
@@ -38,26 +38,15 @@ final class VodResume {
     static void start(MainActivity activity, JSONObject recent, boolean restart) {
         if (restart) ResumePoint.clear(activity, recent.optString("id"), ResumePoint.titleKey(recent));
         if (recent.optInt("tmdbId") <= 0) {
-            // A user-opened cloud/direct file has no title to rediscover.
-            activity.play(
-                recent.optString("title", "Video"),
-                recent.optString("url"),
-                recent.optString("id"),
-                false,
-                recent
-            );
+            // An old cloud or direct file: it has no title the MovieHub server can find again.
+            activity.toast("This can no longer be played: it was not a film or episode from the catalogue");
             return;
         }
-        activity.screen("Finding a fresh source", activity.libraryScreens::continueWatching);
-        activity.page.addView(activity.muted("Refreshing this title and searching providers…", 16));
+        activity.screen("Getting ready", activity.libraryScreens::continueWatching);
+        activity.page.addView(activity.muted("Checking this title…", 16));
         activity.async(
             () -> refresh(recent, activity.media::tmdb),
             title -> {
-                JSONObject external = title.optJSONObject("external_ids");
-                String imdb = title.optString(
-                    "imdb_id",
-                    external == null ? "" : external.optString("imdb_id")
-                );
                 boolean series = title.has("episode");
                 activity.playbackTitle = title;
                 String label = series
@@ -69,13 +58,8 @@ final class VodResume {
                           title.getInt("episode")
                       )
                     : title.optString("title");
-                activity.sources.torrentSources(
-                    imdb,
-                    series ? title.getInt("season") : -1,
-                    series ? title.getInt("episode") : -1,
-                    label,
-                    series ? "Series" : "Movies"
-                );
+                activity.libraryScreens.continueWatching();
+                ServerPlayback.play(activity, title, label);
             }
         );
     }

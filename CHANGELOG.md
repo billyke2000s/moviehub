@@ -5,6 +5,28 @@ version when it is published. This is the only dated history file (see AGENTS.md
 
 ## Unreleased
 
+MovieHub Experimental only (branch `claude/slim-experimental`); MovieHub itself is unchanged.
+
+- Slim app: the box is a launcher, UI and player, and the MovieHub server finds every link
+  ([docs/SERVER_API.md](docs/SERVER_API.md)). Settings → Accounts has one "MovieHub server" card
+  (address and box token, by remote or phone).
+- Live TV: one channel list and one programme guide from the server; the Sky-style guide, CH+/CH−,
+  mini-player, International and channel groups are unchanged. Free channel lists, Pluto, Nuvio
+  Sports, Xtream, M3U and Masqueradarr accounts are gone.
+- Films and series: Play just plays. If a link fails, stalls or stops early, MovieHub tells the
+  server and plays the next link from the same place; More → "Try another link" does it by hand.
+  No source list. Films now play on ExoPlayer, like Live TV; VLC is removed (subtitle timing,
+  a VLC feature, went with it). Picture size offers Fit, Zoom and Stretch.
+- "MovieHub server is offline" is shown in the player, the guide and Help; Home, your apps and saved
+  channels keep working without the server.
+- Help also says when the server isn't answering, isn't set up, or doesn't recognise the box.
+- Removed: on-box scrapers and Python, the JavaScript provider engine, over-the-air scraper and
+  provider packages, the stream relay, Premiumize, Torrentio/MediaFusion/Comet, automatic-play and
+  "Allow http://" settings, and the first-start provider question.
+- The APK drops from about 124 MB to about 6 MB (unsigned release builds measured on the branch),
+  with no native code; still built for ARM32 and ARM64 firmware and Android 7.1 (not yet installed
+  on a real box).
+
 ## 1.0.30 (23 November 2026)
 
 - Older devices: MovieHub now installs on Android 7.1 and newer (was Android 9), so it runs on the

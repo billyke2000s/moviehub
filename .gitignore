@@ -7,7 +7,6 @@ local.properties
 release-files/
 *.log
 node_modules/
-provider-engine/dist/
 
 __pycache__/
 *.pyc

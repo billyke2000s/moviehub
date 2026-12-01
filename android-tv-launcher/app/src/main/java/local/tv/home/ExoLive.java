@@ -23,20 +23,16 @@ import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.CaptionStyleCompat;
 import androidx.media3.ui.PlayerView;
 import androidx.media3.ui.SubtitleView;
-import java.util.HashMap;
 import java.util.Locale;
-import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 /**
  * The one Live TV player, on Media3 ExoPlayer, drawn by Media3's own
  * {@link PlayerView} (the standard Android TV picture: correct shape, subtitles, surface lifecycle).
  * There is one view for all of Live TV ({@link LiveStage}); it is resized, never handed over.
  *
- * <p>Channel links are found by the existing {@link LiveStream#resolve} step, unchanged. Live
- * playback uses ExoPlayer's own handling (live edge, quality switching, device workarounds).
+ * <p>A channel's address comes from the MovieHub server's channel list and plays as it is; the
+ * server handles finding and renewing links. Live playback uses ExoPlayer's own handling (live
+ * edge, quality switching, device workarounds).
  * Errors reopen the channel at most twice; after that the owner keeps trying (see LiveStage).
  *
  * <p>An event log records what the player did (decoder, video formats, quality switches, dropped
@@ -64,36 +60,29 @@ final class ExoLive {
 
     /** Reopens per selection before the owner is told it failed (see {@link LiveStallRules}). */
     static final int MAX_REOPENS = 2;
-    /** The earliest and latest a provider link is renewed, before it expires. */
-    static final long RENEW_MIN_MS = 30_000,
-        RENEW_MAX_MS = 3 * 3600_000L,
-        RENEW_AHEAD_MS = 60_000;
     /** Events kept for the log. */
     static final int LOG_SIZE = ExoLiveLog.SIZE;
 
-    /** Fixture link lookup for device tests (Pluto-native locators); never assigned by app code. */
-    static LiveStream.Resolver testResolver;
-
     private static final Handler main = new Handler(Looper.getMainLooper());
-    private static final ExecutorService resolver = Executors.newSingleThreadExecutor();
     private static ExoPlayer player;
     private static PlayerView view;
     private static Context app;
     private static String url;
-    private static ProviderRelay relay;
     private static Object owner;
     private static Listener listener;
     private static int generation;
     /** Buffering, dead-stream and reconnect rules ported from the LibVLC live player. */
     private static final LiveStallRules rules = new LiveStallRules();
-    /** The provider cache was cleared once for this selection. */
-    private static boolean engineRefreshed;
-    private static Runnable renewal;
-    private static Future<?> renewing;
-    private static NativeHttp renewingHttp;
     private static Runnable pendingReopen;
-    private static Future<?> resolution;
-    private static NativeHttp resolvingHttp;
+    /** A device-test hook held this opening: nothing plays and no stall is judged. */
+    private static boolean held;
+
+    /** Device tests: sees each opening and may hold it so nothing plays. Never assigned by app code. */
+    interface TestOpen {
+        boolean hold(String locator);
+    }
+
+    static volatile TestOpen testOpen;
     private static boolean hlsRetried;
     private static String status = "Idle";
     /** Paused by the viewer since the stream last joined the live edge (see {@link #behindLive}). */
@@ -122,45 +111,9 @@ final class ExoLive {
     }
 
     /**
-     * Plays {@code locator} (a stored channel address or native/provider locator). When it is
-     * already playing and {@code restart} is false it carries on and this returns true.
+     * Plays {@code locator} (a channel address from the server's list). When it is already
+     * playing and {@code restart} is false it carries on and this returns true.
      */
-    /**
-     * Plays {@code locator} from a link LiveRace already found, without looking it up again. If
-     * it later fails, the usual path applies: another source when one waits, else a fresh lookup.
-     */
-    static void playResolved(Context context, String locator, LiveStream.Resolution source) {
-        app = context.getApplicationContext();
-        ensurePlayer();
-        if (!locator.equals(url)) {
-            hlsRetried = false;
-            event("New channel");
-        }
-        // The race chose this source: it gets its own reconnects, as a source chosen by hand.
-        newSelection();
-        cancelReopen();
-        cancelResolution();
-        url = locator;
-        int ticket = ++generation;
-        player.stop();
-        closeRelay();
-        EngineSources.Stream stream = source.provider;
-        event("Link found by the source race");
-        start(
-            ticket,
-            source.relay == null ? source.url : source.relay.url,
-            // As open(): provider headers, Pluto's agent for native Pluto, none for a plain address.
-            stream != null
-                ? stream.userAgent
-                : PlutoSource.nativeUrl(locator)
-                  ? PlutoSource.USER_AGENT
-                  : null,
-            stream == null ? null : stream.referer,
-            source.relay,
-            stream == null ? 0 : stream.expiresAt
-        );
-    }
-
     static boolean play(Context context, String locator, boolean restart) {
         app = context.getApplicationContext();
         ensurePlayer();
@@ -265,8 +218,7 @@ final class ExoLive {
      * judged while a link is being looked up or a reopen is waiting.
      */
     private static void checkStalls() {
-        if (player == null || url == null || listener == null || pendingReopen != null) return;
-        if (resolution != null && !resolution.isDone()) return;
+        if (player == null || url == null || listener == null || pendingReopen != null || held) return;
         long frames = -1;
         DecoderCounters counters = player.getVideoDecoderCounters();
         if (counters != null) {
@@ -306,8 +258,6 @@ final class ExoLive {
 
     private static void newSelection() {
         rules.newSelection();
-        engineRefreshed = false;
-        cancelRenewal();
     }
 
     /**
@@ -319,8 +269,6 @@ final class ExoLive {
         // Another copy is waiting: go to it now. Reopening a failed source (a fresh lookup each
         // time) before trying the others kept the picture black for a long time.
         if (listener != null && listener.hasAlternative()) {
-            if (AdapterSources.locator(url)) AdapterSources.failed(url);
-            if (NuvioSports.locator(url)) NuvioSports.failed(url);
             status = "Failed: " + reason;
             event("Moving to another source (" + reasonShort(reason) + ")");
             listener.failed(reason);
@@ -331,15 +279,6 @@ final class ExoLive {
             if (listener != null) listener.failed(reason);
             return;
         }
-        // Retire the selected upstream player, rather than preferring the same failed one again.
-        if (AdapterSources.locator(url)) AdapterSources.failed(url);
-        if (NuvioSports.locator(url)) NuvioSports.failed(url);
-        // Look the link up afresh rather than reusing a cached one.
-        if (EngineSources.locator(url) && !engineRefreshed) {
-            engineRefreshed = true;
-            EngineSources.invalidate();
-        }
-        if (PlutoSource.nativeUrl(url)) PlutoSource.invalidate();
         status = "Reopening (" + rules.reconnects() + " of " + MAX_REOPENS + ")";
         event("Reopening the channel (" + reasonShort(reason) + ")");
         cancelReopen();
@@ -360,87 +299,22 @@ final class ExoLive {
         pendingReopen = null;
     }
 
-    private static void cancelResolution() {
-        if (resolvingHttp != null) resolvingHttp.cancel();
-        if (resolution != null) resolution.cancel(true);
-        resolvingHttp = null;
-        resolution = null;
-    }
-
+    /** Opens {@code url} again from the start: the server may answer with a different link. */
     private static void open() {
         cancelReopen();
-        cancelResolution();
-        cancelRenewal();
         int ticket = ++generation;
         String locator = url;
         if (locator == null || player == null) return;
         player.stop();
         applyLanguages();
-        closeRelay();
-        status = "Finding the stream";
-        long started = SystemClock.elapsedRealtime();
-        if (!(PlutoSource.nativeUrl(locator) || EngineSources.locator(locator) ||
-            NuvioSports.locator(locator))) {
-            start(ticket, locator, null, null, null, 0);
-            return;
-        }
-        Context context = app;
-        NativeHttp http = new NativeHttp();
-        resolvingHttp = http;
-        resolution = resolver.submit(() -> {
-            try {
-                LiveStream.Resolution source = LiveStream.resolve(
-                    context,
-                    locator,
-                    http,
-                    ExoLive.testResolver
-                );
-                EngineSources.Stream stream = source.provider;
-                main.post(() -> {
-                    event("Link found in " + (SystemClock.elapsedRealtime() - started) / 1000 + " s");
-                    start(
-                        ticket,
-                        source.relay == null ? source.url : source.relay.url,
-                        stream == null ? PlutoSource.USER_AGENT : stream.userAgent,
-                        stream == null ? null : stream.referer,
-                        source.relay,
-                        stream == null ? 0 : stream.expiresAt
-                    );
-                });
-            } catch (Exception e) {
-                Diagnostics.recovered("Resolving live channel for ExoPlayer", e);
-                main.post(() -> {
-                    if (ticket != generation) return;
-                    event("Link not found after " + (SystemClock.elapsedRealtime() - started) / 1000 + " s");
-                    resolutionFailed(locator);
-                });
-            }
-        });
+        status = "Opening";
+        TestOpen hook = testOpen;
+        held = hook != null && hook.hold(locator);
+        if (!held) start(ticket, locator);
     }
 
-    /** A complete DaddyLive walk already exhausted its candidates; do not repeat it three times. */
-    static void resolutionFailed(String locator) {
-        String reason = "This channel's address could not be found";
-        if (locator.startsWith(AdapterSources.ROOT + "dlhd/")) {
-            AdapterSources.failed(locator);
-            status = "Failed: " + reason;
-            if (listener != null) listener.failed(reason);
-        } else reopen(reason);
-    }
-
-    private static void start(
-        int ticket,
-        String stream,
-        String userAgent,
-        String referer,
-        ProviderRelay next,
-        long expiresAt
-    ) {
-        if (ticket != generation || player == null) {
-            if (next != null) next.close();
-            return;
-        }
-        relay = next;
+    private static void start(int ticket, String stream) {
+        if (ticket != generation || player == null) return;
         // A fresh opening starts at the live edge.
         behindLive = false;
         rules.opened();
@@ -448,97 +322,15 @@ final class ExoLive {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000);
-        if (userAgent != null) http.setUserAgent(userAgent);
-        if (referer != null && !referer.isEmpty()) {
-            Map<String, String> headers = new HashMap<>();
-            headers.put("Referer", referer);
-            http.setDefaultRequestProperties(headers);
-        }
         MediaItem.Builder item = new MediaItem.Builder().setUri(stream);
         String lower = stream.toLowerCase(Locale.ROOT);
-        if (hlsRetried || lower.contains(".m3u8") || lower.contains("m3u8?") ||
-            (NuvioSports.locator(url) && NuvioSports.hlsProxy(stream))) item.setMimeType(
+        if (hlsRetried || lower.contains(".m3u8") || lower.contains("m3u8?")) item.setMimeType(
             MimeTypes.APPLICATION_M3U8
         );
         player.setMediaSource(new DefaultMediaSourceFactory(http).createMediaSource(item.build()));
         player.prepare();
         player.play();
         status = "Opening";
-        scheduleRenewal(ticket, expiresAt);
-    }
-
-    /**
-     * A provider link that expires is looked up again a minute before it does (at least 30 s
-     * and at most three hours ahead), as the LibVLC live player did. The old link keeps playing
-     * during the lookup; a failed lookup leaves it playing.
-     */
-    private static void scheduleRenewal(int ticket, long expiresAt) {
-        cancelRenewal();
-        if (expiresAt <= 0 || url == null) return;
-        long delay = Math.max(
-            RENEW_MIN_MS,
-            Math.min(RENEW_MAX_MS, expiresAt - System.currentTimeMillis() - RENEW_AHEAD_MS)
-        );
-        String locator = url;
-        renewal = () -> {
-            renewal = null;
-            if (ticket != generation || player == null || !locator.equals(url)) return;
-            // Paused or stalled: look again shortly rather than restarting a picture nobody sees.
-            if (!player.isPlaying()) scheduleRenewal(ticket, System.currentTimeMillis() + RENEW_AHEAD_MS);
-            else renew(ticket, locator);
-        };
-        main.postDelayed(renewal, delay);
-    }
-
-    private static void renew(int ticket, String locator) {
-        event("Renewing the provider link before it expires");
-        Context context = app;
-        NativeHttp http = new NativeHttp();
-        renewingHttp = http;
-        renewing = resolver.submit(() -> {
-            try {
-                LiveStream.Resolution source = LiveStream.resolve(
-                    context,
-                    locator,
-                    http,
-                    ExoLive.testResolver
-                );
-                main.post(() -> {
-                    if (ticket != generation || player == null || !locator.equals(url)) {
-                        if (source.relay != null) source.relay.close();
-                        return;
-                    }
-                    event("Provider link renewed");
-                    EngineSources.Stream stream = source.provider;
-                    ProviderRelay old = relay;
-                    relay = null;
-                    start(
-                        ++generation,
-                        source.relay == null ? source.url : source.relay.url,
-                        stream == null ? PlutoSource.USER_AGENT : stream.userAgent,
-                        stream == null ? null : stream.referer,
-                        source.relay,
-                        stream == null ? 0 : stream.expiresAt
-                    );
-                    // Closed after the new link is set, so the old one is not cut mid-read first.
-                    if (old != null) old.close();
-                });
-            } catch (Exception e) {
-                Diagnostics.recovered("Renewing a live provider link", e);
-                main.post(() -> {
-                    if (ticket == generation) event("Link renewal failed; still playing the old link");
-                });
-            }
-        });
-    }
-
-    private static void cancelRenewal() {
-        if (renewal != null) main.removeCallbacks(renewal);
-        renewal = null;
-        if (renewingHttp != null) renewingHttp.cancel();
-        if (renewing != null) renewing.cancel(true);
-        renewingHttp = null;
-        renewing = null;
     }
 
     /** Draws the picture in {@code picture} (the view from {@link #createVideoView}) for {@code who}. */
@@ -563,6 +355,11 @@ final class ExoLive {
      * menu lasts until the next channel opens.
      */
     private static void applyLanguages() {
+        applyLanguages(player, app);
+    }
+
+    /** As {@link #applyLanguages()}, for any ExoPlayer (the film player uses it too). */
+    static void applyLanguages(ExoPlayer player, Context app) {
         if (player == null || app == null) return;
         android.content.SharedPreferences prefs = app.getSharedPreferences("ui", Context.MODE_PRIVATE);
         String audio = prefs.getString("audioLanguage", "eng,en"),
@@ -582,7 +379,7 @@ final class ExoLive {
     }
 
     /** Subtitle size and background from Settings → Playback ({@link SubtitleStyle}). */
-    private static void styleSubtitles(PlayerView picture) {
+    static void styleSubtitles(PlayerView picture) {
         SubtitleView subtitles = picture.getSubtitleView();
         if (subtitles == null) return;
         android.content.SharedPreferences prefs = picture.getContext().getSharedPreferences("ui", 0);
@@ -612,8 +409,6 @@ final class ExoLive {
     static void stop() {
         generation++;
         cancelReopen();
-        cancelResolution();
-        cancelRenewal();
         main.removeCallbacks(watch);
         listener = null;
         owner = null;
@@ -625,20 +420,12 @@ final class ExoLive {
         }
         ExoLiveLog.reset();
         rules.newSelection();
-        engineRefreshed = false;
         hlsRetried = false;
-        closeRelay();
+        held = false;
         url = null;
         owner = null;
         listener = null;
         status = "Stopped";
-    }
-
-    private static void closeRelay() {
-        if (relay != null) {
-            relay.close();
-            relay = null;
-        }
     }
 
     /** Package-private playback evidence for the ExoLiveTest instrumentation suite. */
