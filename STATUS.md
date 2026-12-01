@@ -31,8 +31,10 @@ server in `android-tv-launcher/tests/MockMovieHubServer.java`.
   and no real MovieHub server exists yet: all server testing is against fixtures.
 - ExoPlayer for films is not checked against real website links; formats it can't decode on a box
   (for example DTS/TrueHD audio) must be avoided by the server.
-- `FilmPlayerTest` passed 5/5 in the normal device job, but hung in the experimental-identity job on
-  its first CI run; a per-test timeout was added to diagnose it.
+- CI on the branch (commit `a31cfe7`, run 46599253896): 143/143 device tests, ExoLiveTest 14/14
+  and FilmPlayerTest 5/5 as MovieHub Experimental, signed-compatibility check passed. One earlier
+  experimental run hung in FilmPlayerTest and was cut off at 25 minutes; it did not recur after a
+  per-test timeout was added, and the cause is unknown.
 
 ## Code health
 
