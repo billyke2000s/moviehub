@@ -23,6 +23,10 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 public class FilmPlayerTest {
 
+    /** A hang fails with the test thread's stack instead of stopping the whole CI job. */
+    @Rule
+    public final org.junit.rules.Timeout timeout = org.junit.rules.Timeout.seconds(120);
+
     private final android.app.Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
     private final Context context = instrumentation.getTargetContext();
     private byte[] movie;

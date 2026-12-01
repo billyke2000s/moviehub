@@ -58,6 +58,8 @@ final class ChannelImporter {
     /** The channel database's source name for the server's list. */
     static final String SOURCE = "server";
     static final String PLAYLIST = "/api/v1/live/playlist.m3u";
+    /** The largest channel list accepted (docs/SERVER_API.md). */
+    static final long MAX_PLAYLIST = 64L * 1024 * 1024;
 
     /** Returns true when the channel list (and guide, if any) refreshed or was already current. */
     static boolean run(Context context, ChannelDatabase.Cancel cancel) {
@@ -207,7 +209,7 @@ final class ChannelImporter {
         }
         boolean changed;
         try (OutputStream out = new FileOutputStream(file)) {
-            changed = client.download(PLAYLIST, cache, out, Network.CATALOGUE_MAX, cancel::check);
+            changed = client.download(PLAYLIST, cache, out, MAX_PLAYLIST, cancel::check);
         }
         if (!changed) return -1;
         ChannelDatabase.Writer writer = db.writer(SOURCE, cancel, n -> progress = n);
