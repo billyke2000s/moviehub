@@ -1,5 +1,5 @@
-plugins { id 'com.android.application'; id 'com.chaquo.python' }
-// Every build has the same features (ExoPlayer Live TV, the fast provider process).
+plugins { id 'com.android.application' }
+// Every build has the same features (ExoPlayer for Live TV and films; links from the MovieHub server).
 // `gradle -Pexperimental ...` only changes the app's identity, to "MovieHub Experimental": its own
 // package, data, launcher role and update feed, so a test build installs beside normal MovieHub.
 // Normal builds: package local.tv.home, label MovieHub, home-screen role, android-tv-latest feed.
@@ -59,14 +59,4 @@ dependencies {
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     implementation 'androidx.work:work-runtime:2.12.0'
-}
-
-chaquopy {
-    defaultConfig {
-        version = '3.11'
-        pip {
-            install 'requests==2.32.5'
-            install 'six==1.17.0'
-        }
-    }
 }

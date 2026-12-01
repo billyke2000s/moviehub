@@ -1,4 +1,4 @@
-"""Verify the built APK's actual native architectures and stripped ELF debug sections."""
+"""Verify the built APK's native architectures and stripped ELF debug sections (or that it has no native code)."""
 import argparse
 from pathlib import Path
 import struct
@@ -36,6 +36,12 @@ def main():
         native = [entry for entry in archive.infolist()
                   if entry.filename.startswith("lib/") and entry.filename.endswith(".so")]
         architectures = {entry.filename.split("/")[1] for entry in native}
+        if not native:
+            # No native code at all (Java/Kotlin only): Android installs it on every ABI, so ARM32
+            # and ARM64 firmware are both covered without lib/ folders.
+            print(f"APK: {args.apk.stat().st_size / 1_000_000:.2f} MB")
+            print("Native libraries: none (runs on every ABI, including armeabi-v7a and arm64-v8a)")
+            return
         if architectures != expected:
             raise SystemExit(f"Expected {sorted(expected)}; found {sorted(architectures)}")
         libraries = {abi: {entry.filename.split("/")[-1] for entry in native
