@@ -42,6 +42,21 @@ public final class MenuWordsTest {
         offline.mbps = 1;
         same(1, HelpChecks.problems(offline).size());
 
+        // The MovieHub server: unknown shows nothing; offline, not set up and refused say so.
+        HelpChecks.Facts server = healthy();
+        server.server = HelpChecks.Server.OK;
+        check(HelpChecks.problems(server).isEmpty(), "server answering: nothing to show");
+        server.server = HelpChecks.Server.OFFLINE;
+        same(HelpChecks.Fix.CHECK_SERVER, HelpChecks.problems(server).get(0).fix);
+        same("The MovieHub server isn't answering", HelpChecks.problems(server).get(0).title);
+        server.server = HelpChecks.Server.NOT_SET_UP;
+        same(HelpChecks.Fix.SET_UP_SERVER, HelpChecks.problems(server).get(0).fix);
+        server.server = HelpChecks.Server.REFUSED;
+        same(HelpChecks.Fix.SET_UP_SERVER, HelpChecks.problems(server).get(0).fix);
+        server.connected = false;
+        same(HelpChecks.Fix.WIFI_SETTINGS, HelpChecks.problems(server).get(0).fix);
+        check(HelpChecks.problems(server).size() == 1, "No internet hides the server problem");
+
         HelpChecks.Facts slow = healthy();
         slow.mbps = 4.6f;
         List<HelpChecks.Problem> slowProblems = HelpChecks.problems(slow);
