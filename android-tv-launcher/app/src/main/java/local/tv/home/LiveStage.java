@@ -36,11 +36,6 @@ final class LiveStage implements LiveScreen {
     private LiveZapper zapper;
     private boolean dialogOpen, liveFailed, full;
     private boolean foreground = true;
-    /** Looks up several copies at once when a channel starts (see LiveRace); null when idle. */
-    private LiveRace race;
-    private int[] raceCopies = new int[0];
-    /** Moves to a better copy as soon as one is found, and back if it does not hold. */
-    private final LiveUpgrade upgrade = new LiveUpgrade(this);
     private String url, title;
     /** The guide's corner box the picture sits over, or null when no guide is showing. */
     private View anchor;
@@ -76,70 +71,9 @@ final class LiveStage implements LiveScreen {
         @Override
         public boolean hasAlternative() {
             if (!full || !foreground) return false;
-            // An upgraded copy on trial: the copy before it is waiting to come back.
-            if (upgrade.trial()) return true;
-            if (race != null) return race.hasAlternative();
             return zapper != null && zapper.hasUntriedCopy();
         }
     };
-
-    private final LiveRace.Listener raceEvents = new LiveRace.Listener() {
-        @Override
-        public void play(int index, String locator, LiveStream.Resolution source) {
-            if (!full || !foreground || zapper == null) {
-                // The screen left meanwhile: discard the link (closing any relay it holds).
-                if (source != null && source.relay != null) source.relay.close();
-                return;
-            }
-            url = locator;
-            zapper.raceSelected(index);
-            ExoLive.attach(LiveStage.this, surface, events);
-            ExoLive.playResolved(a, locator, source);
-            // A standby is ready or on its way: give this copy less time, as moving on is quick.
-            overlayHandler.removeCallbacks(startupDeadline);
-            long budget = LiveSourceDeadline.milliseconds(
-                race != null && race.hasAlternative(),
-                zliveSource(),
-                true
-            );
-            if (budget > 0) overlayHandler.postDelayed(startupDeadline, budget);
-        }
-
-        @Override
-        public void stillLooking() {
-            if (!full) return;
-            status.setText("Trying another source…");
-            status.setBackgroundColor(Color.TRANSPARENT);
-            status.setVisibility(View.VISIBLE);
-        }
-
-        @Override
-        public void exhausted() {
-            endRace(true);
-            showError("None of this channel's sources could be found");
-        }
-    };
-
-    /** Starts looking up {@code copies} of the channel at once; LiveRace plays the one chosen. */
-    private void startRace(int[] copies) {
-        endRace(false);
-        raceCopies = copies;
-        opening("Finding the best source…");
-        ExoLive.attach(this, surface, events);
-        race = new LiveRace(a, ChannelDatabase.get(a), zapper.copies(), copies, a.http(), raceEvents);
-        race.start();
-    }
-
-    /** Stops the race; {@code failed} tells the zapper its copies were tried, so failover skips them. */
-    private void endRace(boolean failed) {
-        if (race != null) race.cancel();
-        race = null;
-        if (failed && zapper != null) zapper.raceFailed(raceCopies);
-        raceCopies = new int[0];
-    }
-
-    /** How long a raced copy may take to show a picture while a standby is ready or coming. */
-    static final long RACE_START_MS = LiveSourceDeadline.RACE_MS;
 
     LiveStage(MainActivity activity) {
         a = activity;
@@ -193,8 +127,6 @@ final class LiveStage implements LiveScreen {
      */
     void release() {
         if (full) exitFull(false);
-        endRace(false);
-        upgrade.stop();
         overlayHandler.removeCallbacksAndMessages(null);
         ExoLive.stopIfOwner(this);
         clearAnchor();
@@ -301,8 +233,6 @@ final class LiveStage implements LiveScreen {
 
     /** Watches {@code channelUrl} full screen on the same picture (MainActivity.play). */
     void fullScreen(String channelTitle, String channelUrl, String id) {
-        endRace(false);
-        upgrade.reset();
         url = channelUrl;
         title = channelTitle;
         focusBeforeFull = a.getCurrentFocus();
@@ -352,8 +282,6 @@ final class LiveStage implements LiveScreen {
         if (!full) return;
         full = false;
         SidePanel.closeFor(a);
-        endRace(false);
-        upgrade.stop();
         if (zapper != null) zapper.close();
         zapper = null;
         overlayHandler.removeCallbacksAndMessages(null);
@@ -379,8 +307,6 @@ final class LiveStage implements LiveScreen {
     /** MovieHub went into the background while watching. */
     void stopped() {
         foreground = false;
-        endRace(false);
-        upgrade.stop();
         overlayHandler.removeCallbacksAndMessages(null);
         ExoLive.stopIfOwner(this);
     }
@@ -401,7 +327,6 @@ final class LiveStage implements LiveScreen {
     void started() {
         foreground = true;
         if (!full || url == null) return;
-        upgrade.reset();
         ExoLive.attach(this, surface, events);
         if (!ExoLive.play(a, url, false)) opening("Opening channel…");
     }
@@ -459,15 +384,11 @@ final class LiveStage implements LiveScreen {
         // With another source to try, this one gets START_MS to show a picture, as in the
         // standard player. With none, it keeps waiting: a slow link is better than no channel.
         overlayHandler.removeCallbacks(startupDeadline);
-        // A race arms its own, shorter deadline once a copy actually starts.
-        if (race == null) {
-            long budget = LiveSourceDeadline.milliseconds(events.hasAlternative(), zliveSource(), false);
-            if (budget > 0) overlayHandler.postDelayed(startupDeadline, budget);
-        }
+        if (events.hasAlternative()) overlayHandler.postDelayed(startupDeadline, START_MS);
     }
 
     /** How long a source may take to show a picture before the next source is tried. */
-    static final long START_MS = LiveSourceDeadline.START_MS;
+    static final long START_MS = 15_000;
 
     private final Runnable startupDeadline = this::startupMissed;
 
@@ -476,20 +397,8 @@ final class LiveStage implements LiveScreen {
         showError("This source did not start within its startup time limit");
     }
 
-    private boolean zliveSource() {
-        if (zapper != null) {
-            int selected = zapper.selectedCopy();
-            if (selected >= 0 && selected < zapper.copies().size()) return AdapterSources.source(
-                "zlive"
-            ).equals(zapper.copies().get(selected).source);
-        }
-        return url != null && url.contains("/engine/zlive/");
-    }
-
     private void reconnect() {
         if (url == null) return;
-        endRace(false);
-        upgrade.reset();
         liveFailed = false;
         opening("Reconnecting…");
         ExoLive.attach(this, surface, events);
@@ -503,31 +412,7 @@ final class LiveStage implements LiveScreen {
 
     private void showError(String reason) {
         if (!full || !foreground) return;
-        // An upgraded copy on trial failed or kept buffering: the copy before it comes back.
-        if (upgrade.failed()) return;
-        if (race != null) {
-            // The next copy already found (or the next one being looked up) takes over.
-            if (race.hasAlternative()) {
-                overlayHandler.removeCallbacks(startupDeadline);
-                race.next();
-                return;
-            }
-            endRace(true);
-        }
         if (zapper != null && zapper.failover(reason)) return;
-        if (zliveSource()) {
-            liveFailed = true;
-            overlayHandler.removeCallbacks(slow);
-            overlayHandler.removeCallbacks(retry);
-            overlayHandler.removeCallbacks(startupDeadline);
-            ExoLive.stopIfOwner(this);
-            status.setText(
-                "This source is unavailable. Choose another source or reconnect.\n\nBACK  guide     ▲ ▼  another channel"
-            );
-            status.setBackgroundColor(0x99000000);
-            status.setVisibility(View.VISIBLE);
-            return;
-        }
         status.setText(
             "Still trying this channel…\nIt may not be available right now.\n\nBACK  guide     ▲ ▼  another channel"
         );
@@ -542,67 +427,10 @@ final class LiveStage implements LiveScreen {
         if (!full || !foreground || ExoLive.isPlaying()) return;
         // Start again from the first copy, so every copy gets another go; or the one copy again.
         if (zapper == null || !zapper.retryFromFirst()) {
-            upgrade.reset();
             ExoLive.attach(this, surface, events);
             ExoLive.play(a, url, true);
         }
         // The new attempt schedules its next retry only after it actually fails.
-    }
-
-    // ---- Quality upgrades (LiveUpgrade) ---------------------------------------------------------
-
-    /** Whether an upgrade may change what plays: full screen, in front, playing, no panel open. */
-    boolean upgradeWatching() {
-        // Never while paused or behind live: switching would start the picture again at the live edge.
-        return (
-            full &&
-            foreground &&
-            !liveFailed &&
-            !dialogOpen &&
-            zapper != null &&
-            ExoLive.active() &&
-            !ExoLive.paused() &&
-            !ExoLive.behindLive()
-        );
-    }
-
-    LiveRace race() {
-        return race;
-    }
-
-    boolean allowHttp() {
-        return a.http();
-    }
-
-    /** LiveUpgrade found a better copy: it plays now, with the race's short startup budget. */
-    void upgradeTo(int index, String locator, LiveStream.Resolution source) {
-        if (!full || !foreground || zapper == null) {
-            if (source != null && source.relay != null) source.relay.close();
-            return;
-        }
-        url = locator;
-        zapper.raceSelected(index);
-        status.setVisibility(View.GONE);
-        ExoLive.attach(this, surface, events);
-        ExoLive.playResolved(a, locator, source);
-        // The copy before is ready to come back, as a race standby would be.
-        overlayHandler.removeCallbacks(startupDeadline);
-        overlayHandler.postDelayed(
-            startupDeadline,
-            LiveSourceDeadline.milliseconds(true, zliveSource(), true)
-        );
-        Toast.makeText(a, "Better picture found: switching source", Toast.LENGTH_SHORT).show();
-    }
-
-    /** The upgraded copy {@code failed} did not hold: copy {@code previous} at {@code previousUrl} plays again. */
-    void upgradeFellBack(int previous, int failed, String previousUrl) {
-        if (race != null) race.fellBack(previous, failed);
-        url = previousUrl;
-        if (zapper != null) zapper.raceSelected(previous);
-        liveFailed = false;
-        opening("Going back to the previous source…");
-        ExoLive.attach(this, surface, events);
-        ExoLive.play(a, url, true);
     }
 
     // ---- LiveScreen ----------------------------------------------------------------------------
@@ -670,15 +498,6 @@ final class LiveStage implements LiveScreen {
         }
         title = newTitle;
         liveFailed = false;
-        // A new channel, or a copy chosen by hand or by failover: any upgrade is forgotten.
-        upgrade.reset();
-        // Several copies and automatic sources: look them up at once and play the best found.
-        int[] copies = zapper == null ? new int[0] : zapper.raceCandidates();
-        if (copies.length > 1) {
-            startRace(copies);
-            return;
-        }
-        endRace(false);
         opening("Opening channel…");
         ExoLive.attach(this, surface, events);
         ExoLive.play(a, url, true);

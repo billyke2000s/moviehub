@@ -50,7 +50,7 @@ public class CombinedEpgTest {
         long now = System.currentTimeMillis();
         body = gzip(xml("xmltv:uk:bbcone", "News &amp; Weather", now - 60000, now + 3600000));
         server = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
-        CombinedEpg.testUrl = "http://127.0.0.1:" + server.getLocalPort() + "/epg.xml.gz";
+        ServerSetup.save(context, "http://127.0.0.1:" + server.getLocalPort(), "fixture-token");
         new Thread(() -> {
             while (!closed)
                 try {
@@ -140,7 +140,7 @@ public class CombinedEpgTest {
 
     @After
     public void cleanup() throws Exception {
-        CombinedEpg.testUrl = null;
+        ServerSetup.clear(context);
         closed = true;
         if (server != null) server.close();
         clearFiles();
@@ -153,7 +153,7 @@ public class CombinedEpgTest {
     public void onlyCombinedUrlIsFetchedAnd304ReusesTheValidatedCache() throws Exception {
         assertEquals(1, CombinedEpg.refresh(context, db, () -> {}).channels);
         assertEquals("News & Weather", current());
-        assertEquals("GET /epg.xml.gz HTTP/1.1", target);
+        assertEquals("GET " + CombinedEpg.PATH + " HTTP/1.1", target);
         status = 304;
         assertEquals(1, CombinedEpg.refresh(context, db, () -> {}).channels);
         assertTrue(conditional.contains("guide-one"));

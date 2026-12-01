@@ -203,13 +203,9 @@ final class Troubleshooting {
                 if (!start.startsWith("#EXTM3U")) throw new java.io.IOException("Not a playlist");
             });
         }
-        if (!EpgImporter.guideUrl.isEmpty()) {
-            names.add("Programme guide");
-            checks.add(() -> {
-                if (firstBytes(EpgImporter.guideUrl, 2, false).length == 0) throw new java.io.IOException(
-                    "Empty guide"
-                );
-            });
+        if (ServerSetup.configured(activity)) {
+            names.add("MovieHub server");
+            checks.add(() -> ServerSetup.client(activity).status());
         }
     }
 

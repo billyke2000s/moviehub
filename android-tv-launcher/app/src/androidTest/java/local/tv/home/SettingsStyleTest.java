@@ -75,49 +75,26 @@ public class SettingsStyleTest {
         }
     }
 
-    /** Free channels: one page with plain sections, a card per service, and focus kept on rebuild. */
+    /** Live TV, films and series need one MovieHub server card; the old provider screens are gone. */
     @Test
-    public void freeChannelsIsOnePageWithSectionsAndACardPerService() {
-        // In Setup now (it was its own Settings tab): the family never needs it.
+    public void accountsOfferTheServerAndNoOldProviders() {
+        remote.runOnMainSync(() -> activity.settingsScreens.settings());
+        remote.waitForIdleSync();
+        remote.runOnMainSync(() -> {
+            View decor = activity.getWindow().getDecorView();
+            assertNotNull("MovieHub server card", find(decor, SettingsScreens.SERVER));
+            assertNotNull("TMDB card", find(decor, "TMDB"));
+            for (String gone : new String[] { "Xtream", "M3U playlist", "Masqueradarr" })
+                assertNull("Removed: " + gone, find(decor, gone));
+        });
         remote.runOnMainSync(() -> activity.settingsScreens.setup());
         remote.waitForIdleSync();
         remote.runOnMainSync(() -> {
             View decor = activity.getWindow().getDecorView();
-            View card = find(decor, "Free channels");
-            assertNotNull("Free channels card in Setup", card);
-            ViewGroup row = (ViewGroup) card.getParent().getParent();
-            row.getChildAt(row.getChildCount() - 1).performClick();
-        });
-        remote.waitForIdleSync();
-        remote.runOnMainSync(() -> {
-            View decor = activity.getWindow().getDecorView();
-            for (String heading : new String[] { "Public channel lists", "Free services", "Advanced" })
-                assertNotNull("Section " + heading, find(decor, heading));
-            for (String card : new String[] {
-                "Refresh channels",
-                "Channel lists",
-                "Pluto TV",
-                "FreeLiveSports",
-            })
-                assertNotNull("Card " + card, find(decor, card));
-            for (String label : AdapterSources.LABELS) assertNotNull("Service " + label, find(decor, label));
-            for (String gone : new String[] {
-                "Local provider engine",
-                "Runtime 2",
-                "Service updates",
-                "Masqueradarr",
-            })
+            for (String gone : new String[] { "Free channels", "Nuvio Live Sports" })
                 assertNull("Removed: " + gone, find(decor, gone));
         });
-        UiEvidence.capture("settings-free-channels");
-        remote.runOnMainSync(() -> new FreeChannelsPage(activity).show("Pluto TV"));
-        remote.waitForIdleSync();
-        remote.runOnMainSync(() -> {
-            View focus = activity.getCurrentFocus();
-            assertTrue("A card button has the focus", focus instanceof Button);
-            ViewGroup card = (ViewGroup) focus.getParent();
-            assertNotNull("Focus stays on the Pluto TV card", find(card, "Pluto TV"));
-        });
+        UiEvidence.capture("settings-accounts-server");
     }
 
     @Test

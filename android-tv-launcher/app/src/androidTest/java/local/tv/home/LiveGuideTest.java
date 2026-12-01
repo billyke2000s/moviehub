@@ -30,7 +30,6 @@ public class LiveGuideTest {
     public void start() throws Exception {
         Context context = remote.getTargetContext();
         prefs = context.getSharedPreferences("ui", 0);
-        free = prefs.getString(FreeChannels.PREF, null);
         updates = prefs.getBoolean("autoUpdates", true);
         lastChannel = prefs.getString(LiveTvScreen.LAST_CHANNEL, null);
         favourites = prefs.getStringSet("favourites", null);
@@ -38,7 +37,6 @@ public class LiveGuideTest {
         // The guide opens on the last channel watched; start each test from none.
         prefs
             .edit()
-            .putString(FreeChannels.PREF, "off")
             .putBoolean("autoUpdates", false)
             .remove(LiveTvScreen.LAST_CHANNEL)
             .commit();
@@ -69,8 +67,6 @@ public class LiveGuideTest {
     public void stop() {
         if (activity != null) remote.runOnMainSync(() -> activity.finish());
         SharedPreferences.Editor edit = prefs.edit().putBoolean("autoUpdates", updates);
-        if (free == null) edit.remove(FreeChannels.PREF);
-        else edit.putString(FreeChannels.PREF, free);
         if (lastChannel == null) edit.remove(LiveTvScreen.LAST_CHANNEL);
         else edit.putString(LiveTvScreen.LAST_CHANNEL, lastChannel);
         if (favourites == null) edit.remove("favourites");

@@ -38,31 +38,6 @@ final class SetupScreens {
 
         settings.heading(body, "Accounts");
         settings.accountCard(body, "Premiumize", "Playback sources and your cloud library");
-        // Masqueradarr is offered only while connected, so an existing connection can be removed.
-        if (activity.secrets.has("masqueradarr")) settings.accountCard(
-            body,
-            "Masqueradarr",
-            "Your own Masqueradarr server's playlist"
-        );
-
-        settings.heading(body, "Live TV");
-        settings.accountCard(
-            body,
-            NuvioSports.SERVICE,
-            "Optional live sports matches and 24/7 channels from a Nuvio Live Sports server"
-        );
-        settings.settingCard(
-            body,
-            "Free channels",
-            "Which free services and countries' channel lists Live TV uses",
-            FreeChannelsPage.servicesOn(activity.prefs) +
-                " of " +
-                FreeChannelsPage.servicesTotal() +
-                " services on",
-            FreeChannelsPage.servicesOn(activity.prefs) > 0,
-            "Open",
-            () -> new FreeChannelsPage(activity).show()
-        );
 
         settings.heading(body, "Films and series");
         if (activity.secrets.has("premiumize")) settings.settingCard(

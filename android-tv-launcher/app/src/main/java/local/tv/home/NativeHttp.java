@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /** Small, cancellable HTTPS requests for native provider APIs. Never logs URLs or responses. */
-final class NativeHttp implements PlutoSource.Http {
+final class NativeHttp {
 
     private volatile HttpURLConnection connection;
     private volatile boolean cancelled;
@@ -63,7 +63,7 @@ final class NativeHttp implements PlutoSource.Http {
             c.setReadTimeout(remainingTimeout());
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("Accept", "application/json");
-            c.setRequestProperty("User-Agent", PlutoSource.USER_AGENT);
+            c.setRequestProperty("User-Agent", "Mozilla/5.0");
             if (authority.equalsIgnoreCase(current.getAuthority())) {
                 for (Map.Entry<String, String> header : headers.entrySet()) {
                     if (header.getValue().indexOf('\r') >= 0 || header.getValue().indexOf('\n') >= 0) {

@@ -12,6 +12,8 @@ final class ChannelSync {
     private ChannelSync() {}
 
     static final long REFRESH_HOURS = 12;
+    /** Opening Home or Live TV checks the list when it is older than this. */
+    static final long STALE_HOURS = 1;
     private static final String PERIODIC = "channel-refresh",
         NOW = "channel-import";
 
@@ -46,18 +48,12 @@ final class ChannelSync {
     }
 
     /**
-     * Imports now if channels were never imported or the last success is older than the refresh
-     * interval. Free channels alone are imported only when Live TV is opened ({@code liveTvOpened}),
-     * so the full public list is not downloaded by people who never use Live TV.
+     * Checks the server's channel list when it was last checked more than {@link #STALE_HOURS}
+     * ago (the server answers "unchanged" cheaply), or after an app update. Nothing happens
+     * until a MovieHub server is set up. {@code liveTvOpened} is kept for callers.
      */
     static void refreshIfStale(Context context, boolean liveTvOpened) {
-        Secrets secrets = new Secrets(context);
-        boolean provider = secrets.has("m3u") || secrets.has("xtream") ||
-            secrets.has("masqueradarr") || secrets.has(NuvioSports.SOURCE);
-        // Match fixtures change much faster than the ordinary 12-hour channel/EPG refresh.
-        // Only the sports source is refreshed; never re-import all providers every 15 minutes.
-        if (liveTvOpened) NuvioSports.queueIfStale(context);
-        if (!provider && (!liveTvOpened || FreeChannels.playlist(context, false).isEmpty())) return;
+        if (!ServerSetup.configured(context)) return;
         ChannelImporter.Status status = ChannelImporter.status(context);
         // A refresh that finished counts, even when some services failed: lastSuccess needs no
         // failures at all, so with a US-only service failing from the UK it was never set, and
@@ -76,7 +72,7 @@ final class ChannelSync {
         if (
             !status.running &&
             !status.queued &&
-            (updated || System.currentTimeMillis() - last > TimeUnit.HOURS.toMillis(REFRESH_HOURS))
+            (updated || System.currentTimeMillis() - last > TimeUnit.HOURS.toMillis(STALE_HOURS))
         ) refreshNow(context);
     }
 

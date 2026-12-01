@@ -42,18 +42,18 @@ One M3U for all of Live TV. Reply `200` with the playlist, or `304` when the box
 #EXTINF:-1 tvg-id="BBCOne.uk" tvg-name="BBC One" tvg-logo="https://…/bbc1.png" tvg-chno="101" group-title="Entertainment",BBC One
 https://tv.example.org/live/bbc1.m3u8?k=…
 #EXTINF:-1 tvg-id="TVE.es" tvg-name="La 1" group-title="International",La 1
-#EXTVLCOPT:http-user-agent=Mozilla/5.0 …
-#EXTVLCOPT:http-referrer=https://example.com/
-https://…
+https://tv.example.org/live/la1.m3u8?k=…
 ```
 
 - `tvg-id` matches the XMLTV `channel id` in the guide.
 - `group-title` files the channel into a guide section; `International` (or a country name) goes
   under International.
-- `tvg-chno` (optional) is the satellite-style number; otherwise the box numbers UK channels itself.
-- Only `http-user-agent` and `http-referrer` are honoured. Anything else a stream needs (cookies,
-  tokens, odd headers, PNG-wrapped segments, …) must be handled by the server, for example by
-  pointing the URL at a server endpoint that redirects or proxies. **The box has no stream relay.**
+- `tvg-chno` is not used yet: the box numbers channels itself, satellite style (101 BBC One …).
+- Live stream URLs are played with **no extra headers**. Anything a stream needs (a User-Agent,
+  Referer, cookies, tokens, PNG-wrapped segments, …) must be handled by the server, for example by
+  pointing the URL at a server endpoint that proxies the stream. **The box has no stream relay.**
+- The box asks for the list when Home or Live TV opens and it is over an hour old, and every
+  12 hours in the background; answer `304` when nothing changed.
 - Stream URLs are requested **without** the box token. If a URL points at your server, put your
   own access key in the URL.
 - Failover for live channels is the server's job: when a channel stalls, the box reconnects to the
@@ -62,7 +62,8 @@ https://…
 
 ## `GET /api/v1/live/guide.xml.gz`
 
-One gzip-compressed XMLTV guide. Same `ETag`/`304` rules. Limits: 64 MB compressed, 1 GB expanded.
+One gzip-compressed XMLTV guide, asked for after each channel-list check. Same `ETag`/`304`
+rules. If the server is offline the box keeps its last guide. Limits: 64 MB compressed, 1 GB expanded.
 The box keeps about the next day of programmes for channels in the playlist.
 
 ## `POST /api/v1/play`

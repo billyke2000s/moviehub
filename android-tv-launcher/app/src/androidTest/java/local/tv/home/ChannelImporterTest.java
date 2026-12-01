@@ -3,41 +3,37 @@ package local.tv.home;
 import static org.junit.Assert.*;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
-import org.json.JSONObject;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.*;
 import org.junit.runner.RunWith;
 
-/** Deterministic provider contract fixtures; not a claim of live account verification. */
+/** The channel list from the MovieHub server (docs/SERVER_API.md), against a loopback fixture. */
 @RunWith(AndroidJUnit4.class)
 public class ChannelImporterTest {
 
     private Context context;
-    private Secrets secrets;
     private ChannelDatabase db;
     private ServerSocket server;
     private volatile boolean closed, broken, rejected;
+    private volatile String lastRequest = "",
+        lastAuth = "";
+    private final AtomicInteger requests = new AtomicInteger();
     private String root;
-    private boolean oldHttp;
-    private String oldFree;
 
     @Before
     public void prepare() throws Exception {
         context = ApplicationProvider.getApplicationContext();
-        secrets = new Secrets(context);
         db = ChannelDatabase.get(context);
         db.clear();
-        oldHttp = context.getSharedPreferences("ui", 0).getBoolean("http", false);
-        context.getSharedPreferences("ui", 0).edit().putBoolean("http", true).commit();
-        // These tests cover provider imports; the free public list would add thousands of channels.
-        oldFree = context.getSharedPreferences("ui", 0).getString(FreeChannels.PREF, null);
-        context.getSharedPreferences("ui", 0).edit().putString(FreeChannels.PREF, "off").commit();
-        EpgImporter.guideUrl = ""; // no real programme-guide download in these tests
+        ServerSetup.clear(context);
+        context.getSharedPreferences("serverPlaylist", 0).edit().clear().commit();
+        EpgImporter.guideUrl = ""; // no programme-guide download in these tests
         server = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
         root = "http://127.0.0.1:" + server.getLocalPort();
         new Thread(() -> {
@@ -45,7 +41,7 @@ public class ChannelImporterTest {
                 try {
                     serve(server.accept());
                 } catch (IOException ignored) {}
-        }, "provider-fixture").start();
+        }, "server-fixture").start();
     }
 
     private void serve(Socket socket) {
@@ -55,26 +51,31 @@ public class ChannelImporterTest {
                 new InputStreamReader(connection.getInputStream(), StandardCharsets.US_ASCII)
             );
             String request = reader.readLine(),
-                line;
-            while ((line = reader.readLine()) != null && !line.isEmpty()) {}
-            String body;
-            if (broken) body = "invalid provider response";
-            else if (request.contains("get_live_categories")) body =
-                "[{\"category_id\":\"7\",\"category_name\":\"Sports\"}]";
-            else if (request.contains("get_live_streams")) body =
-                "[{\"stream_id\":101,\"name\":\"Test live channel\",\"category_id\":\"7\",\"stream_icon\":null}]";
-            else if (request.contains("player_api.php")) body = rejected
-                ? "{\"user_info\":{\"auth\":0}}"
-                : "{\"user_info\":{\"auth\":1,\"status\":\"Active\",\"allowed_output_formats\":[\"m3u8\"]}}";
-            else body =
-                "#EXTM3U\n#EXTINF:-1 group-title=\"News\",Playlist channel\n" + root + "/stream.m3u8\n";
+                line,
+                match = "";
+            while ((line = reader.readLine()) != null && !line.isEmpty()) {
+                String lower = line.toLowerCase(Locale.ROOT);
+                if (lower.startsWith("if-none-match:")) match = line.substring(14).trim();
+                if (lower.startsWith("authorization:")) lastAuth = line.substring(14).trim();
+            }
+            lastRequest = request;
+            requests.incrementAndGet();
+            int status = broken ? 503 : rejected ? 401 : match.equals("\"list-1\"") ? 304 : 200;
+            String body =
+                status == 200
+                    ? "#EXTM3U\n#EXTINF:-1 tvg-id=\"News.uk\" group-title=\"News\",Server channel\n" +
+                      root +
+                      "/stream.m3u8\n"
+                    : "";
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             OutputStream output = connection.getOutputStream();
             output.write(
                 (
-                    "HTTP/1.1 200 OK\r\nContent-Length: " +
+                    "HTTP/1.1 " +
+                    status +
+                    " Fixture\r\nContent-Length: " +
                     bytes.length +
-                    "\r\nConnection: close\r\n\r\n"
+                    "\r\nETag: \"list-1\"\r\nConnection: close\r\n\r\n"
                 ).getBytes(StandardCharsets.US_ASCII)
             );
             output.write(bytes);
@@ -82,64 +83,71 @@ public class ChannelImporterTest {
         } catch (Exception ignored) {}
     }
 
-    @Test
-    public void validatesXtreamLoginAndNegotiatesHls() throws Exception {
-        JSONObject account = MediaRepository.connectXtream(root, "user", "pass", true);
-        assertEquals("m3u8", account.getString("format"));
-        rejected = true;
-        boolean failed = false;
-        try {
-            MediaRepository.connectXtream(root, "wrong", "pass", true);
-        } catch (Exception expected) {
-            failed = true;
-        }
-        assertTrue("Reject invalid credentials", failed);
+    private String message() {
+        return ChannelImporter.status(context).message;
     }
 
     @Test
-    public void importsBothXtreamFormatsAndM3uAndKeepsFailedRefresh() throws Exception {
-        for (String format : new String[] { "ts", "m3u8" }) {
-            secrets.put(
-                "xtream",
-                new JSONObject()
-                    .put("server", root)
-                    .put("username", "user /+")
-                    .put("password", "pass?&")
-                    .put("format", format)
-                    .toString()
-            );
-            assertTrue(ChannelImporter.run(context, () -> {}));
-            assertEquals(1, db.count());
-            ChannelDatabase.Row row = db.all(0).get(0);
-            assertEquals(
-                ChannelQuery.xtreamUrl(root, "user /+", "pass?&", "101", format),
-                db.url(row.id, row.key)
-            );
-            assertEquals("Sports", row.group);
-        }
-        secrets.put("m3u", root + "/list.m3u");
+    public void withoutAServerNothingIsDownloaded() {
+        assertFalse(ChannelImporter.run(context, () -> {}));
+        assertEquals("No MovieHub server set up", message());
+        assertEquals(0, requests.get());
+    }
+
+    @Test
+    public void importsTheServerListThenReusesItAndKeepsItWhenTheServerFails() throws Exception {
+        ServerSetup.save(context, root, "fixture-token");
         assertTrue(ChannelImporter.run(context, () -> {}));
+        assertEquals("GET " + ChannelImporter.PLAYLIST + " HTTP/1.1", lastRequest);
+        assertEquals("Bearer fixture-token", lastAuth);
+        assertEquals(1, db.count());
+        ChannelDatabase.Row row = db.all(0).get(0);
+        assertEquals(root + "/stream.m3u8", db.url(row.id, row.key));
+        assertEquals("News", row.group);
+        assertEquals(ChannelImporter.SOURCE, row.source);
         // A finished refresh records this app version, so the next update refreshes once.
         assertEquals(
             BuildConfig.VERSION_CODE,
             context.getSharedPreferences("channelImport", 0).getInt("refreshedVersion", -1)
         );
-        assertTrue(
-            "A finished refresh is recorded even if a source failed",
-            context.getSharedPreferences("channelImport", 0).getLong("lastFinished", 0) > 0
-        );
         assertFalse(ChannelSync.updatedSinceRefresh(BuildConfig.VERSION_CODE, BuildConfig.VERSION_CODE));
         assertTrue(ChannelSync.updatedSinceRefresh(BuildConfig.VERSION_CODE - 1, BuildConfig.VERSION_CODE));
         assertTrue("A version never recorded counts as updated", ChannelSync.updatedSinceRefresh(-1, 7));
-        assertEquals(2, db.count());
+
+        // Unchanged on the server: HTTP 304, nothing re-imported.
+        assertTrue(ChannelImporter.run(context, () -> {}));
+        assertEquals("Channel list is up to date", message());
+        assertEquals(1, db.count());
+
         broken = true;
         assertFalse(ChannelImporter.run(context, () -> {}));
-        assertEquals(2, db.count());
-        secrets.remove("m3u");
-        secrets.remove("xtream");
+        assertTrue(message(), message().startsWith("MovieHub server is offline"));
+        assertEquals("Channels are kept while the server is offline", 1, db.count());
+
+        broken = false;
+        rejected = true;
+        assertFalse(ChannelImporter.run(context, () -> {}));
+        assertTrue(message(), message().contains("token"));
+        assertEquals(1, db.count());
+    }
+
+    @Test
+    public void oldProviderChannelsGoOnceTheServerListArrives() throws Exception {
+        ChannelDatabase.Writer writer = db.writer("xtream", () -> {}, n -> {});
+        try {
+            writer.accept(new Playlist.Channel("Old", "https://example.org/live.m3u8", "", "", ""));
+            writer.commit();
+        } finally {
+            writer.abort();
+        }
+        ServerSetup.save(context, root, "fixture-token");
+        broken = true;
+        assertFalse(ChannelImporter.run(context, () -> {}));
+        assertEquals("Nothing is removed while the server is offline", 1, db.count());
         broken = false;
         assertTrue(ChannelImporter.run(context, () -> {}));
-        assertEquals(0, db.count());
+        assertEquals(1, db.count());
+        assertEquals(ChannelImporter.SOURCE, db.all(0).get(0).source);
     }
 
     @Test
@@ -164,7 +172,7 @@ public class ChannelImporterTest {
                 .edit()
                 .putStringSet("favourites", java.util.Collections.singleton(key))
                 .commit();
-            secrets.put("m3u", root + "/broken.m3u");
+            ServerSetup.save(context, root, "fixture-token");
             broken = true;
             assertFalse(ChannelImporter.run(context, () -> {}));
             assertFalse(context.getDatabasePath("channels.db").exists());
@@ -188,33 +196,13 @@ public class ChannelImporterTest {
         }
     }
 
-    @Test
-    public void disabledFreeSourceIsRemovedEvenWhenAnotherProviderFails() throws Exception {
-        ChannelDatabase.Writer writer = db.writer("loophost", () -> {}, n -> {});
-        try {
-            writer.accept(new Playlist.Channel("Disabled", "https://example.org/live.m3u8", "", "", ""));
-            writer.commit();
-        } finally {
-            writer.abort();
-        }
-        secrets.put("m3u", root + "/broken.m3u");
-        broken = true;
-        assertFalse(ChannelImporter.run(context, () -> {}));
-        assertEquals("A failed replacement cannot reactivate the disabled FreeLinks source", 0, db.count());
-    }
-
     @After
     public void cleanup() throws Exception {
         EpgImporter.guideUrl = EpgImporter.COMBINED_GUIDE;
-        SharedPreferences.Editor restore = context.getSharedPreferences("ui", 0).edit();
-        if (oldFree == null) restore.remove(FreeChannels.PREF);
-        else restore.putString(FreeChannels.PREF, oldFree);
-        restore.commit();
         closed = true;
         if (server != null) server.close();
-        secrets.remove("xtream");
-        secrets.remove("m3u");
+        ServerSetup.clear(context);
+        context.getSharedPreferences("serverPlaylist", 0).edit().clear().commit();
         db.clear();
-        context.getSharedPreferences("ui", 0).edit().putBoolean("http", oldHttp).commit();
     }
 }

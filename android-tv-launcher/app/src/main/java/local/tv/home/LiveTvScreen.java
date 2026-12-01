@@ -461,7 +461,11 @@ final class LiveTvScreen {
                         filter.equals("favourites") ? "No favourites yet" : "No channels here",
                         filter.equals("favourites")
                             ? "Hold SELECT on a channel to add it to your favourites."
-                            : "Channels are still loading, or none match. Free channels and TV providers are in Settings → Accounts.",
+                            : ServerSetup.configured(activity)
+                              ? (ServerClient.offline()
+                                    ? "MovieHub server is offline. Channels appear when it is back."
+                                    : "Channels are still loading, or none match.")
+                              : "No MovieHub server is set up yet. Set it up in Settings → Accounts.",
                         "Options",
                         panels::options
                     );

@@ -3,21 +3,18 @@ package local.tv.home;
 import android.content.Context;
 import android.content.SharedPreferences;
 import java.io.*;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.util.*;
 import java.util.zip.GZIPInputStream;
 import org.xmlpull.v1.XmlPullParser;
 
-/** One cached server-generated XMLTV file. Called only by the background channel importer. */
+/** The MovieHub server's one XMLTV guide, cached on the box. Called only by the channel importer. */
 final class CombinedEpg {
 
-    static final String URL = "https://raw.githubusercontent.com/billyke2000s/Moviehub-epg/main/epg.xml.gz";
-    static final long CHECK_MS = 6L * 3600_000;
+    /** Marks the server's guide in {@link EpgImporter#guideUrl}; never opened as an address. */
+    static final String URL = "moviehub-server:guide";
+    static final String PATH = "/api/v1/live/guide.xml.gz";
     static final long MAX_COMPRESSED = 64L * 1024 * 1024;
     static final long MAX_EXPANDED = 1024L * 1024 * 1024;
-    /** Loopback HTTP fixture only; app code never assigns this. */
-    static volatile String testUrl;
 
     private CombinedEpg() {}
 
@@ -29,11 +26,9 @@ final class CombinedEpg {
             candidate = new File(directory, "candidate.gz");
         SharedPreferences prefs = context.getSharedPreferences("combinedEpg", 0);
         long now = System.currentTimeMillis();
-        if (
-            cached.isFile() && now - prefs.getLong("checked", 0) < CHECK_MS && testUrl == null
-        ) return install(cached, db, cancel);
+        // Asked every refresh: the server answers "unchanged" (HTTP 304) when nothing is new.
         try {
-            Map<String, String> headers = fetch(cached, candidate, prefs, cancel);
+            Map<String, String> headers = fetch(context, cached, candidate, prefs, cancel);
             File chosen = candidate.isFile() ? candidate : cached;
             int current = validate(chosen, cancel);
             int previous = prefs.getInt("currentChannels", 0);
@@ -65,57 +60,27 @@ final class CombinedEpg {
     }
 
     private static Map<String, String> fetch(
+        Context context,
         File cached,
         File candidate,
         SharedPreferences prefs,
         ChannelDatabase.Cancel cancel
     ) throws Exception {
         if (candidate.exists() && !candidate.delete()) throw new IOException("Guide staging unavailable");
-        String address = testUrl == null ? URL : testUrl;
-        if (testUrl != null && !address.startsWith("http://127.0.0.1:")) throw new IOException(
-            "Only loopback guide fixtures are supported"
-        );
-        HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
-        connection.setInstanceFollowRedirects(false);
-        connection.setConnectTimeout(15000);
-        connection.setReadTimeout(60000);
-        connection.setRequestProperty("Accept-Encoding", "identity");
+        Map<String, String> cache = new HashMap<>();
         if (cached.isFile()) {
-            String etag = prefs.getString("etag", ""),
-                modified = prefs.getString("modified", "");
-            if (!etag.isEmpty()) connection.setRequestProperty("If-None-Match", etag);
-            if (!modified.isEmpty()) connection.setRequestProperty("If-Modified-Since", modified);
+            cache.put("etag", prefs.getString("etag", ""));
+            cache.put("modified", prefs.getString("modified", ""));
         }
-        try {
-            cancel.check();
-            int status = connection.getResponseCode();
-            if (status == 304 && cached.isFile()) return Collections.emptyMap();
-            // The fixed raw GitHub URL is direct. Never follow a redirect to an unconfigured feed.
-            if (status != 200) throw new IOException("Combined guide returned HTTP " + status);
-            if (connection.getContentLengthLong() > MAX_COMPRESSED) throw new IOException(
-                "Combined guide too large"
-            );
-            try (
-                InputStream input = connection.getInputStream();
-                OutputStream output = new FileOutputStream(candidate)
-            ) {
-                byte[] buffer = new byte[65536];
-                long total = 0;
-                int count;
-                while ((count = input.read(buffer)) != -1) {
-                    cancel.check();
-                    total += count;
-                    if (total > MAX_COMPRESSED) throw new IOException("Combined guide too large");
-                    output.write(buffer, 0, count);
-                }
-            }
-            Map<String, String> headers = new HashMap<>();
-            headers.put("etag", Objects.toString(connection.getHeaderField("ETag"), ""));
-            headers.put("modified", Objects.toString(connection.getHeaderField("Last-Modified"), ""));
-            return headers;
-        } finally {
-            connection.disconnect();
+        boolean changed;
+        try (OutputStream output = new FileOutputStream(candidate)) {
+            changed = ServerSetup.client(context).download(PATH, cache, output, MAX_COMPRESSED, cancel::check);
         }
+        if (!changed) {
+            if (!candidate.delete()) candidate.deleteOnExit();
+            return Collections.emptyMap();
+        }
+        return cache;
     }
 
     private static InputStream xml(File file) throws IOException {

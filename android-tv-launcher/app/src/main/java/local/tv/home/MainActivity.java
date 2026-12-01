@@ -364,8 +364,12 @@ public class MainActivity extends TvActivity implements LiveScreen.Owner {
         }
     }
 
+    /**
+     * Whether http:// media links may play. Every channel and film link now comes from the box's
+     * own MovieHub server, which may be on the home network without https, so they always may.
+     */
     boolean http() {
-        return prefs.getBoolean("http", false);
+        return true;
     }
 
     @Override
@@ -408,7 +412,7 @@ public class MainActivity extends TvActivity implements LiveScreen.Owner {
         else LayoutChooser.open(this);
         // After the first frame, so the notice sits over Home.
         // First the free-provider question (once), then the safety notice.
-        handler.post(() -> ProviderSettings.askOnce(this, () -> SafetyNotice.showOnce(this)));
+        handler.post(() -> SafetyNotice.showOnce(this));
     }
 
     private void tvFullscreen() {

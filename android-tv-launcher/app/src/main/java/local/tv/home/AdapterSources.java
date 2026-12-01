@@ -31,7 +31,6 @@ final class AdapterSources {
         }
         if (url.startsWith(ROOT + "tcl/")) staleTclHints = true;
         if (!url.startsWith(ROOT + "dlhd/")) return;
-        DlhdPageCache.clear();
         PlayerMemo memo = players.get(url);
         if (memo != null && memo.good > 0) {
             memo.burnt.add(memo.good);
@@ -112,8 +111,6 @@ final class AdapterSources {
                 for (int i = 0; i < ProviderBroker.IDS.length; i++) if (
                     source.equals(source(ProviderBroker.IDS[i]))
                 ) return LABELS[i];
-                for (String[] list : FreeChannels.EXTRA)
-                    if (list.length == 3 && list[0].equals(source)) return list[1];
                 return source;
         }
     }
@@ -203,7 +200,6 @@ final class AdapterSources {
         Object value = ProviderBroker.call(c, id, "catalogue", null, http);
         if (!(value instanceof JSONArray)) throw new IOException("Invalid catalogue result");
         JSONArray rows = (JSONArray) value;
-        if (id.equals("zlive")) rows = ZliveSources.expand(rows);
         if (rows.length() == 0 || rows.length() > 5000) throw new IOException("Invalid catalogue size");
         Set<String> seen = new HashSet<>();
         for (int i = 0; i < rows.length(); i++) {
@@ -221,7 +217,6 @@ final class AdapterSources {
         } catch (Exception e) {
             Diagnostics.recovered("Saving TCL resolver hints", e);
         }
-        if (id.equals("zlive")) ZliveSources.save(c, module, rows);
         synchronized (AdapterSources.class) {
             cache.put(id, rows);
             expiry.put(id, System.currentTimeMillis() + 600_000);
@@ -252,8 +247,6 @@ final class AdapterSources {
     static JSONObject resolverRow(Context c, String id, String wanted, NativeHttp http) throws Exception {
         http.check();
         if (id.equals("zlive")) {
-            JSONObject hint = ZliveSources.hint(c, ProviderPackages.module(c, id), wanted);
-            if (hint != null) return hint;
             // Old stored IDs omitted auto-/evt-. Match them against a catalogue already in memory,
             // but never download the catalogue just to start a channel (cold starts stay fast).
             JSONArray current = cachedCatalogue(id, ProviderPackages.module(c, id));
@@ -266,7 +259,7 @@ final class AdapterSources {
                 ) return candidate;
             }
             // The resolver passes the raw channel ID unchanged; source variants need their row.
-            if (!wanted.contains(ZliveSources.VARIANT)) return new JSONObject().put("channelId", wanted);
+            return new JSONObject().put("channelId", wanted);
         }
         // These upstream resolvers accept the provider's own channel id; no catalogue hop is needed.
         // Plex is not one: it plays by a compound id whose server prefix changes, so its (cached)

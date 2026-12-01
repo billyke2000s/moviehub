@@ -106,14 +106,14 @@ public final class LiveControlsTest {
         db = ChannelDatabase.get(context);
         db.clear();
         String[] ids = { "5ad8d3a31b95267e225e4e09", "6304f8d5ffb61000071ab478" };
-        String[] providers = { "nativepluto", "free" };
+        String[] providers = { "server", "legacy" };
         for (int i = 0; i < ids.length; i++) {
             ChannelDatabase.Writer writer = db.writer(providers[i], () -> {}, n -> {});
             try {
                 writer.accept(
                     new Playlist.Channel(
                         "Sky Sports Main Event",
-                        PlutoSource.ROOT + ids[i],
+                        "http://127.0.0.1:9/" + ids[i] + ".m3u8",
                         "Sports",
                         "",
                         "SkySportsMainEvent.uk"
@@ -126,10 +126,10 @@ public final class LiveControlsTest {
         }
         var channel = db.browse("all", "", Collections.emptySet(), 0).get(0);
         assertEquals(2, db.copies(channel).size());
-        ExoLive.testResolver = (locator, http) -> {
+        // Count each opening and hold it, so nothing plays and the controls are tested alone.
+        ExoLive.testOpen = locator -> {
             resolutions.incrementAndGet();
-            release.await(30, TimeUnit.SECONDS);
-            throw new IOException("Fixture resolver stopped");
+            return true;
         };
         // Cold/direct live launches have no process-global guide session.
         LiveZapper.session = null;
@@ -157,7 +157,7 @@ public final class LiveControlsTest {
         });
         release.countDown();
         remote.waitForIdleSync();
-        ExoLive.testResolver = null;
+        ExoLive.testOpen = null;
         remote
             .getTargetContext()
             .getSharedPreferences("ui", 0)
@@ -193,7 +193,7 @@ public final class LiveControlsTest {
         remote.runOnMainSync(() ->
             assertEquals(
                 "Auto mode names the provider playing now",
-                "Source: Auto · Pluto TV · 1 of 2",
+                "Source: Auto · MovieHub server · 1 of 2",
                 zapper().sourceText()
             )
         );
@@ -213,7 +213,7 @@ public final class LiveControlsTest {
         remote.runOnMainSync(() -> {
             String picture = zapper().overlay.infoPictureText();
             assertTrue("Information names the picture", picture.startsWith("Picture: "));
-            assertTrue("Information names the source", picture.contains("Source: Auto · Pluto TV"));
+            assertTrue("Information names the source", picture.contains("Source: Auto · MovieHub server"));
             assertEquals("Only the four colour keys are buttons", 4, zapper().overlay.controls.size());
         });
         remote.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);

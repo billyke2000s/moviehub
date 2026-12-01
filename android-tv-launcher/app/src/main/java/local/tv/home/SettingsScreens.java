@@ -90,29 +90,28 @@ final class SettingsScreens {
         }
     }
 
+    /** The account screen for the box's MovieHub server (address and box token). */
+    static final String SERVER = "MovieHub server";
+
     private String accountKey(String service) {
-        return service.equals("Xtream")
-            ? "xtream"
-            : service.equals("M3U playlist")
-              ? "m3u"
-              : service.equals("Masqueradarr")
-                ? "masqueradarr"
-                : service.equals(NuvioSports.SERVICE)
-                  ? NuvioSports.SOURCE
-                  : service.equals("TMDB")
-                  ? "tmdb"
-                  : "premiumize";
+        return service.equals(SERVER) ? ServerSetup.TOKEN : service.equals("TMDB") ? "tmdb" : "premiumize";
+    }
+
+    private boolean connected(String service) {
+        return service.equals(SERVER)
+            ? ServerSetup.configured(activity)
+            : activity.secrets.has(accountKey(service));
     }
 
     void accountCard(LinearLayout body, String service, String description) {
-        boolean connected = activity.secrets.has(accountKey(service));
+        boolean connected = connected(service);
         settingCard(
             body,
             service,
             description,
-            connected ? "Connected" : "Not connected",
+            connected ? (service.equals(SERVER) ? "Set up" : "Connected") : "Not set up",
             connected,
-            connected ? "Manage" : "Connect",
+            connected ? "Manage" : "Set up",
             () -> accountScreen(service, this::settings)
         );
     }
@@ -183,25 +182,21 @@ final class SettingsScreens {
     /** {@code back} is where Back, Disconnect and leaving go: Settings, or the screen it came from. */
     void accountScreen(String service, Runnable back) {
         String key = accountKey(service);
-        boolean connected = activity.secrets.has(key);
+        boolean server = service.equals(SERVER);
+        boolean connected = connected(service);
         activity.screen(service, back);
         // What this account is, across the top; then two ways to enter it, side by side.
         LinearLayout explanation = activity.vertical();
         explanation.setPadding(0, activity.dp(4), 0, activity.dp(12));
         activity.page.addView(explanation);
-        explanation.addView(activity.text(connected ? "Manage " + service : "Connect " + service, 26));
-        String description = service.equals("Xtream")
-            ? "Live TV\nEnter the server address, username and password supplied by your TV provider."
-            : service.equals("Masqueradarr")
-              ? "Live TV\nConnect your own Masqueradarr M3U export. Your other IPTV accounts remain separate."
-              : service.equals(NuvioSports.SERVICE)
-                ? "Live sports\nConnect a Nuvio Live Sports server for live matches and 24/7 channels."
-                : service.equals("M3U playlist")
-                  ? "Live TV\nPaste the playlist link supplied by your TV provider. Channels refresh automatically."
-                : service.equals("TMDB")
-                  ? "Movies, series & artwork\nUse the API Key (v3 auth) from your TMDB account’s API settings."
-                  : "Playback & cloud library\nUse the API key from your Premiumize account.";
-        explanation.addView(activity.text(description.replace("\n", " \u00b7 "), 16));
+        explanation.addView(activity.text(connected ? "Manage " + service : "Set up " + service, 26));
+        String description = server
+            ? "Live TV, films and series \u00b7 The address and box token of your MovieHub server. " +
+                "Home and your apps work without it."
+            : service.equals("TMDB")
+              ? "Movies, series & artwork \u00b7 Use the API Key (v3 auth) from your TMDB account’s API settings."
+              : "Playback & cloud library \u00b7 Use the API key from your Premiumize account.";
+        explanation.addView(activity.text(description, 16));
         LinearLayout layout = activity.row();
         layout.setGravity(Gravity.TOP);
         activity.page.addView(layout);
@@ -228,86 +223,40 @@ final class SettingsScreens {
             activity.compactText("Find your API key at premiumize.me/account", 13)
         );
         TextView status = activity.compactText(
-            connected
-                ? "Connected · saved credentials are kept until a replacement is verified"
-                : "Not connected",
+            connected ? "Set up · saved details are kept until a replacement is checked" : "Not set up",
             14
         );
         status.setTextColor(0xffaab4c4);
         form.addView(status);
         List<EditText> inputs = new ArrayList<>();
-        if (service.equals("Xtream")) {
-            String server = "",
-                user = "";
-            try {
-                if (connected) {
-                    JSONObject saved = new JSONObject(activity.secrets.get(key));
-                    server = saved.optString("server");
-                    user = saved.optString("username");
-                }
-            } catch (Exception e) {
-                Diagnostics.recovered("Reading saved Xtream account", e);
-            }
-            inputs.add(activity.field(form, "Server address", false, server));
-            inputs.get(0).setHint("https://provider.example:port");
-            inputs.add(activity.field(form, "Username", false, user));
-            inputs.add(activity.field(form, "Password", true, ""));
+        if (server) {
+            inputs.add(activity.field(form, "Server address", false, ServerSetup.address(activity)));
+            inputs.get(0).setHint("https://tv.example.org");
+            inputs.add(activity.field(form, "Box token", true, ""));
         } else {
-            String label =
-                service.equals(NuvioSports.SERVICE)
-                    ? "Sports server URL"
-                    : service.equals("M3U playlist") || service.equals("Masqueradarr")
-                      ? "Playlist URL"
-                    : service.equals("TMDB")
-                      ? "API Key (v3 auth)"
-                      : "API key";
             inputs.add(
-                activity.field(
-                    form,
-                    label,
-                    !(service.equals("M3U playlist") || service.equals("Masqueradarr") ||
-                        service.equals(NuvioSports.SERVICE)),
-                    service.equals(NuvioSports.SERVICE)
-                        ? (connected ? NuvioSports.saved(activity) : "https://nuviosports.xyz")
-                        : ""
-                )
+                activity.field(form, service.equals("TMDB") ? "API Key (v3 auth)" : "API key", true, "")
             );
-            inputs
-                .get(0)
-                .setHint(
-                    service.equals(NuvioSports.SERVICE)
-                        ? "https://sports-server.example:7000"
-                        : service.equals("M3U playlist") || service.equals("Masqueradarr")
-                          ? "https://provider.example/playlist.m3u"
-                        : "Enter your key"
-                );
+            inputs.get(0).setHint("Enter your key");
         }
-        if (
-            service.equals("Xtream") || service.equals("M3U playlist") ||
-            service.equals("Masqueradarr") || service.equals(NuvioSports.SERVICE)
-        ) formSwitch(form, "Allow http:// links (for the whole app)", "http", false);
-        if (!service.equals("M3U playlist") && !service.equals("Masqueradarr") &&
-            !service.equals(NuvioSports.SERVICE)) {
-            CheckBox reveal = new CheckBox(activity);
-            reveal.setText("Show " + (service.equals("Xtream") ? "password" : "key"));
-            reveal.setTextColor(0xffaab4c4);
-            EditText secret = inputs.get(inputs.size() - 1);
-            reveal.setOnCheckedChangeListener((v, on) -> {
-                int cursor = secret.getSelectionStart();
-                secret.setTransformationMethod(
-                    on ? null : android.text.method.PasswordTransformationMethod.getInstance()
-                );
-                if (cursor >= 0) secret.setSelection(Math.min(cursor, secret.length()));
-            });
-            form.addView(reveal);
-        }
-        Button save = activity.button(connected ? "Verify & save" : "Connect", () -> {});
+        CheckBox reveal = new CheckBox(activity);
+        reveal.setText(server ? "Show token" : "Show key");
+        reveal.setTextColor(0xffaab4c4);
+        EditText secret = inputs.get(inputs.size() - 1);
+        reveal.setOnCheckedChangeListener((v, on) -> {
+            int cursor = secret.getSelectionStart();
+            secret.setTransformationMethod(
+                on ? null : android.text.method.PasswordTransformationMethod.getInstance()
+            );
+            if (cursor >= 0) secret.setSelection(Math.min(cursor, secret.length()));
+        });
+        form.addView(reveal);
+        Button save = activity.button(connected ? "Check & save" : "Connect", () -> {});
         form.addView(save, new LinearLayout.LayoutParams(-1, activity.dp(44)));
         save.setOnClickListener(v -> {
             List<String> values = new ArrayList<>();
             for (EditText input : inputs) {
-                String value = input.getText().toString();
-                if (!(service.equals("Xtream") && inputs.indexOf(input) == 2)) value = value.trim();
+                String value = input.getText().toString().trim();
                 if (value.isEmpty()) {
                     input.setError("Required");
                     input.requestFocus();
@@ -320,43 +269,42 @@ final class SettingsScreens {
                 inputs.get(0).requestFocus();
                 return;
             }
+            if (server) {
+                try {
+                    ServerClient.normalise(values.get(0));
+                } catch (Exception e) {
+                    inputs.get(0).setError(e.getMessage());
+                    inputs.get(0).requestFocus();
+                    return;
+                }
+            }
             save.setEnabled(false);
-            save.setText("Connecting…");
-            status.setText("Checking your connection…");
+            save.setText("Checking…");
+            status.setText("Checking the connection…");
             int request = activity.generation;
-            boolean allowHttp = activity.http();
             activity.io.execute(() -> {
                 String result;
                 boolean success = false;
                 try {
-                    String credential = values.get(0);
-                    if (service.equals("Xtream")) credential = MediaRepository.connectXtream(
-                        values.get(0),
-                        values.get(1),
-                        values.get(2),
-                        allowHttp
-                    ).toString();
-                    else if (service.equals(NuvioSports.SERVICE)) {
-                        credential = NuvioSports.base(credential, allowHttp);
-                        NuvioSports.verify(credential, allowHttp);
-                    } else if (service.equals("M3U playlist") || service.equals("Masqueradarr")) {
-                        credential = Playlist.networkUrl(credential, allowHttp);
-                        if (!activity.liveTv.hasChannel(credential)) throw new Exception();
-                    } else if (service.equals("TMDB")) new JSONObject(
-                        Network.text(MediaRepository.tmdbUrl("trending/all/week", credential), null, false)
-                    ).getJSONArray("results");
-                    else activity.media.premiumize("account/info", credential);
-                    activity.secrets.put(key, credential);
-                    success = true;
-                    result = "Connected";
+                    if (server) {
+                        result = checkServer(values.get(0), values.get(1));
+                        success = true;
+                    } else {
+                        String credential = values.get(0);
+                        if (service.equals("TMDB")) new JSONObject(
+                            Network.text(MediaRepository.tmdbUrl("trending/all/week", credential), null, false)
+                        ).getJSONArray("results");
+                        else activity.media.premiumize("account/info", credential);
+                        activity.secrets.put(key, credential);
+                        success = true;
+                        result = "Connected";
+                    }
+                } catch (ServerClient.Refused error) {
+                    result = "The server did not accept this box token. Check the token.";
                 } catch (Exception error) {
-                    result = service.equals("Xtream")
-                        ? "Could not connect. Check the server address, username, password and HTTP setting."
-                        : service.equals(NuvioSports.SERVICE)
-                          ? "Could not reach a Nuvio Live Sports server. Check its address and HTTP setting."
-                          : service.equals("M3U playlist") || service.equals("Masqueradarr")
-                            ? "Could not read this playlist. Check the URL, provider access and HTTP setting."
-                          : "Could not verify this key. Check the key and your internet connection.";
+                    result = server
+                        ? "Could not save: " + error.getMessage()
+                        : "Could not verify this key. Check the key and your internet connection.";
                 }
                 final boolean ok = success;
                 final String message = result;
@@ -367,24 +315,11 @@ final class SettingsScreens {
                     status.setText(message);
                     status.setTextColor(ok ? 0xff83ddb4 : 0xffffb4aa);
                     save.setEnabled(true);
-                    save.setText("Verify & save");
+                    save.setText("Check & save");
                     if (ok) {
-                        if (
-                            service.equals("Xtream") ||
-                            service.equals("M3U playlist") ||
-                            service.equals("Masqueradarr") ||
-                            service.equals(NuvioSports.SERVICE)
-                        ) ChannelSync.refreshNow(activity);
+                        if (server) ChannelSync.refreshNow(activity);
                         accountScreen(service, back);
-                        activity.toast(
-                            "Connected" +
-                                (service.equals("Xtream") ||
-                                service.equals("M3U playlist") ||
-                                service.equals("Masqueradarr") ||
-                                service.equals(NuvioSports.SERVICE)
-                                    ? " · importing channels"
-                                    : "")
-                        );
+                        activity.toast(server ? message : "Connected");
                     }
                 });
             });
@@ -397,16 +332,16 @@ final class SettingsScreens {
             else PhoneKeyPanel.add(activity, phone, service, inputs, save);
         }
         if (connected) form.addView(
-            activity.button("Disconnect", () ->
-                SidePanel.of(activity, "Disconnect " + service + "?")
-                    .message("Remove this connection? Your other accounts and preferences will be kept.")
-                    .action("Disconnect", () -> {
-                        activity.secrets.remove(key);
-                        if (
-                            service.equals("Xtream") ||
-                            service.equals("M3U playlist") ||
-                            service.equals("Masqueradarr")
-                        ) ChannelSync.refreshNow(activity);
+            activity.button(server ? "Remove" : "Disconnect", () ->
+                SidePanel.of(activity, (server ? "Remove " : "Disconnect ") + service + "?")
+                    .message(
+                        server
+                            ? "Live TV, films and series stop until a server is set up again. Saved channels are kept."
+                            : "Remove this connection? Your other accounts and preferences will be kept."
+                    )
+                    .action(server ? "Remove" : "Disconnect", () -> {
+                        if (server) ServerSetup.clear(activity);
+                        else activity.secrets.remove(key);
                         back.run();
                     })
                     .action("Cancel", null)
@@ -415,15 +350,21 @@ final class SettingsScreens {
         );
     }
 
-    /** A plain on/off switch for use inside an account form. */
-    private void formSwitch(LinearLayout parent, String title, String key, boolean fallback) {
-        Switch s = new Switch(activity);
-        s.setText(title);
-        s.setTextColor(0xfff8f8fc);
-        s.setChecked(activity.prefs.getBoolean(key, fallback));
-        s.setPadding(activity.dp(16), activity.dp(12), activity.dp(16), activity.dp(12));
-        s.setOnCheckedChangeListener((v, checked) -> activity.prefs.edit().putBoolean(key, checked).apply());
-        parent.addView(s);
+    /**
+     * Saves the server's details after asking it who it is. A wrong token or another API version is
+     * not saved; a server that cannot be reached right now is saved, so a box can be set up before
+     * its server is switched on. Returns what to tell the viewer. Runs off the main thread.
+     */
+    private String checkServer(String address, String token) throws Exception {
+        String name;
+        try {
+            name = new ServerClient(address, token).status();
+        } catch (ServerClient.Offline offline) {
+            ServerSetup.save(activity, address, token);
+            return "Saved, but the server could not be reached right now";
+        }
+        ServerSetup.save(activity, address, token);
+        return "Connected" + (name.isEmpty() ? "" : " to " + name);
     }
 
     /** An on/off card: the value, then Turn on or Turn off. */
@@ -589,10 +530,8 @@ final class SettingsScreens {
         body.removeAllViews();
         if (tab.equals("Accounts")) {
             heading(body, "Your connections");
-            accountCard(body, "Xtream", "Live channels from your TV provider");
-            accountCard(body, "M3U playlist", "Your own IPTV playlist");
+            accountCard(body, SERVER, "Live TV channels and the links for films and series");
             accountCard(body, "TMDB", "Movie and series discovery, details and artwork");
-            // Premiumize and Masqueradarr are in Setup: nobody in the family uses them.
         } else if (tab.equals(SetupScreens.TAB)) {
             new SetupScreens(activity).fill(body);
         } else if (tab.equals("Appearance")) {
