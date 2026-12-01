@@ -272,12 +272,10 @@ final class SeriesScreens {
                 } catch (JSONException e) {
                     Diagnostics.recovered("Preparing episode metadata", e);
                 }
-                activity.sources.torrentSources(
-                    imdb,
-                    season,
-                    number,
-                    title + " · S" + season + " E" + number + " · " + name,
-                    "Series"
+                ServerPlayback.play(
+                    activity,
+                    activity.playbackTitle,
+                    title + " · S" + season + " E" + number + " · " + name
                 );
             });
             card.setOnLongClickListener(v -> {

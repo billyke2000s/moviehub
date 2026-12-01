@@ -57,8 +57,8 @@ final class Troubleshooting {
         );
         speedTest();
         connections();
+        server();
         playback();
-        providerSearch();
         livePlayer();
         recentErrors();
     }
@@ -162,61 +162,15 @@ final class Troubleshooting {
     /** The services this box uses, by name only (never their addresses or keys). */
     private void addChecks(List<String> names, List<Check> checks) {
         Secrets secrets = activity.secrets;
-        boolean http = activity.http();
         names.add("Internet");
         checks.add(() -> Network.bytes(SpeedTest.URL + "0", null, 1024, false));
         if (secrets.has("tmdb")) {
             names.add("TMDB (films and series)");
             checks.add(() -> activity.media.tmdb("configuration"));
         }
-        if (secrets.has("premiumize")) {
-            names.add("Premiumize");
-            checks.add(() -> activity.media.premiumize("account/info", secrets.get("premiumize")));
-        }
-        List<String> sources = new ArrayList<>();
-        sources.add("https://torrentio.strem.fun");
-        for (String manifest : DefaultSourceProviders.backups())
-            sources.add(manifest.replaceAll("/manifest\\.json$", "").replaceAll("/+$", ""));
-        for (String source : sources) {
-            // Only the host is shown: a provider's address can carry its settings.
-            names.add("Stream sources: " + java.net.URI.create(source).getHost());
-            checks.add(() -> Network.bytes(source + "/manifest.json", null, 1024 * 1024, false));
-        }
-        // Account details are read inside each check (reading can fail), not on the screen thread.
-        if (secrets.has("xtream")) {
-            names.add("TV provider (Xtream)");
-            checks.add(() -> {
-                JSONObject account = new JSONObject(secrets.get("xtream"));
-                MediaRepository.connectXtream(
-                    account.getString("server"),
-                    account.getString("username"),
-                    account.getString("password"),
-                    http
-                );
-            });
-        }
-        if (secrets.has("m3u")) {
-            names.add("TV provider (playlist)");
-            checks.add(() -> {
-                String start = new String(firstBytes(secrets.get("m3u"), 512, http), "UTF-8").trim();
-                if (start.startsWith("\uFEFF")) start = start.substring(1);
-                if (!start.startsWith("#EXTM3U")) throw new java.io.IOException("Not a playlist");
-            });
-        }
         if (ServerSetup.configured(activity)) {
             names.add("MovieHub server");
             checks.add(() -> ServerSetup.client(activity).status());
-        }
-    }
-
-    /** The first {@code count} bytes of a response (playlists and guides are far too big to fetch). */
-    private static byte[] firstBytes(String url, int count, boolean http) throws Exception {
-        try (java.io.InputStream in = Network.open(url, null, Long.MAX_VALUE, http)) {
-            byte[] out = new byte[count];
-            int read = 0,
-                n;
-            while (read < count && (n = in.read(out, read, count - read)) != -1) read += n;
-            return java.util.Arrays.copyOf(out, read);
         }
     }
 
@@ -262,25 +216,39 @@ final class Troubleshooting {
         );
     }
 
-    // ---- Provider search ----------------------------------------------------------------------
+    // ---- MovieHub server ----------------------------------------------------------------------
 
-    /** The last film or episode search: what each website answered (moved from the source list). */
-    private void providerSearch() {
-        heading("Last film search");
-        VodSearch search = VodSearch.latest;
-        if (search == null) {
-            row("Nothing searched yet", "Press Play on a film or episode, then come back here");
+    /** Where links come from: the server's address (host only), its state and the last channel update. */
+    private void server() {
+        heading("MovieHub server");
+        if (!ServerSetup.configured(activity)) {
+            row("Not set up", "Settings → Accounts → " + SettingsScreens.SERVER);
             return;
         }
-        row(VodSearch.latestTitle.isEmpty() ? "Last search" : VodSearch.latestTitle, search.progress());
+        String host;
+        try {
+            host = java.net.URI.create(ServerSetup.address(activity)).getHost();
+        } catch (RuntimeException e) {
+            host = "unreadable address";
+        }
+        row("Server", host);
+        row(
+            "Last contact",
+            ServerClient.lastOnlineAt == 0 && ServerClient.lastOfflineAt == 0
+                ? "Not contacted since MovieHub started"
+                : ServerClient.offline()
+                  ? "Offline (could not be reached)"
+                  : "Reached"
+        );
+        ChannelImporter.Status channels = ChannelImporter.status(activity);
+        row("Channel list", channels.message.isEmpty() ? "Not updated yet" : channels.message);
         actions(
-            new String[] { "Provider search details" },
+            new String[] { "Update channels now" },
             new Runnable[] {
-                () ->
-                    SidePanel.of(activity, "Provider search details")
-                        .message(search.report())
-                        .action("Close", null)
-                        .show(),
+                () -> {
+                    ChannelSync.refreshNow(activity);
+                    activity.toast("Updating channels from the server");
+                },
             }
         );
     }

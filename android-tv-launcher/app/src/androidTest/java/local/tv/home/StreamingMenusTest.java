@@ -172,49 +172,6 @@ public class StreamingMenusTest {
     }
 
     @Test
-    public void sourceQualityFiltersPreserveTheOtherSources() {
-        SourceRepository.Source uhd = new SourceRepository.Source(
-            "Provider\n2160p HDR HEVC fixture",
-            "magnet:?xt=urn:btih:fixture"
-        );
-        uhd.cache = SourceRepository.Cache.CACHED;
-        SourceRepository.Source hd = new SourceRepository.Source(
-            "Provider\n1080p fixture",
-            "magnet:?xt=urn:btih:fixture2"
-        );
-        hd.cache = SourceRepository.Cache.NOT_CACHED;
-        List<SourceRepository.Source> sources = Arrays.asList(uhd, hd);
-        ui(() -> {
-            call(() -> activity.screen("Choose a source", (Runnable) () -> {}));
-            LinearLayout target = new LinearLayout(activity);
-            target.setOrientation(LinearLayout.VERTICAL);
-            activity.page.addView(target);
-            call(() ->
-                activity.sources.renderSources(
-                    target,
-                    sources,
-                    "4K",
-                    new SourceRepository(new Secrets(activity)),
-                    null,
-                    "tt12345",
-                    -1,
-                    -1,
-                    "Fixture film",
-                    "Movies"
-                )
-            );
-            assertNotNull(find(root(), "Ready to play · 1"));
-            assertNull(find(root(), "Available to transfer · 1"));
-            assertNotNull("Quality shown large", find(root(), "4K"));
-            assertNotNull("HDR badge", find(root(), "HDR"));
-            assertNotNull("Codec badge", find(root(), "HEVC"));
-            assertNotNull("Provider name", find(root(), "Provider"));
-        });
-        assertEquals(2, sources.size());
-        UiEvidence.capture("sources-redesign");
-    }
-
-    @Test
     public void searchShowsMovieSeriesAndPeopleRowsAsYouType() throws Exception {
         java.util.List<String> paths = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
         CatalogueSearch.testSource = path -> {

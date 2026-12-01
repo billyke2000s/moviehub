@@ -31,28 +31,6 @@ public final class ChannelQueryTest {
             ChannelQuery.key("https://host/1").equals(legacyKey("https://host/1")),
             "Key matches favourites saved by earlier versions"
         );
-        check(
-            ChannelQuery.xtreamUrl("https://p.example", "us er", "p/w", "42", "ts").equals(
-                "https://p.example/live/us%20er/p%2Fw/42.ts"
-            ),
-            "Xtream TS URL"
-        );
-        check(
-            ChannelQuery.xtreamUrl("https://p.example", "u", "p", "42", "m3u8").endsWith("/42.m3u8"),
-            "Xtream HLS URL"
-        );
-        check(
-            ChannelQuery.xtreamUrl("https://p.example", "u", "p", "42", "anything").endsWith("/42.ts"),
-            "Unknown format falls back to TS"
-        );
-        boolean rejected = false;
-        try {
-            ChannelQuery.xtreamUrl("https://p.example", "u", "p", "../1", "ts");
-        } catch (IllegalArgumentException e) {
-            rejected = true;
-        }
-        check(rejected, "Non-numeric stream id rejected");
-
         // Large playlists stream through the parser without a size or count cap.
         int total = 250000;
         int[] seen = { 0 };

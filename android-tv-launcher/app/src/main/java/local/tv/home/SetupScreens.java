@@ -4,10 +4,9 @@ import android.content.Context;
 import android.widget.LinearLayout;
 
 /**
- * Settings → Setup: the last tab of Settings, for whoever looks after the box. Everything set up
- * once, or only for fixing problems, lives here so the other tabs hold only what the family uses:
- * Premiumize, the free channel services,
- * clearing watch history, the engineer view and the TMDB credit. No PIN: nobody needs to come here.
+ * Settings → Setup: the last tab of Settings, for whoever looks after the box. Things done once, or
+ * only for fixing problems, live here so the other tabs hold only what the family uses: clearing
+ * watch history, the engineer view and the TMDB credit. No PIN: nobody needs to come here.
  *
  * <p>Only where these are shown changed; every preference, account and saved list is kept.
  */
@@ -36,23 +35,7 @@ final class SetupScreens {
         );
         Runnable back = settings::setup;
 
-        settings.heading(body, "Accounts");
-        settings.accountCard(body, "Premiumize", "Playback sources and your cloud library");
-
         settings.heading(body, "Films and series");
-        if (activity.secrets.has("premiumize")) settings.settingCard(
-            body,
-            "Premiumize cloud",
-            "Your Premiumize files and downloads",
-            null,
-            false,
-            "Open",
-            () ->
-                SidePanel.of(activity, "Premiumize cloud")
-                    .option("Cloud files", () -> activity.cloudScreens.cloud("", "Movies"))
-                    .option("Transfers", () -> activity.cloudScreens.transfers("Movies"))
-                    .show()
-        );
         settings.settingCard(
             body,
             "Clear watch history",

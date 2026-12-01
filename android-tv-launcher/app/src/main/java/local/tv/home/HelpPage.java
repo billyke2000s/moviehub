@@ -85,7 +85,7 @@ final class HelpPage {
         } catch (RuntimeException e) {
             Diagnostics.recovered("Reading free space", e);
         }
-        facts.preferredQuality = activity.prefs.getInt(AutoPlayback.QUALITY, 1080);
+        facts.preferredQuality = activity.prefs.getInt(FilmPlayerActivity.QUALITY, 1080);
         facts.updateReady = activity.updates.availableUpdate != null;
         return facts;
     }
@@ -118,7 +118,7 @@ final class HelpPage {
                 break;
             case LOWER_QUALITY:
                 int quality = HelpChecks.lowerQuality(facts);
-                activity.prefs.edit().putInt(AutoPlayback.QUALITY, quality).apply();
+                activity.prefs.edit().putInt(FilmPlayerActivity.QUALITY, quality).apply();
                 activity.toast("Films will now play in " + (quality >= 1080 ? "1080p" : "720p"));
                 show();
                 break;

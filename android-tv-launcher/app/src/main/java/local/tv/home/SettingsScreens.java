@@ -94,7 +94,7 @@ final class SettingsScreens {
     static final String SERVER = "MovieHub server";
 
     private String accountKey(String service) {
-        return service.equals(SERVER) ? ServerSetup.TOKEN : service.equals("TMDB") ? "tmdb" : "premiumize";
+        return service.equals(SERVER) ? ServerSetup.TOKEN : "tmdb";
     }
 
     private boolean connected(String service) {
@@ -193,17 +193,14 @@ final class SettingsScreens {
         String description = server
             ? "Live TV, films and series \u00b7 The address and box token of your MovieHub server. " +
                 "Home and your apps work without it."
-            : service.equals("TMDB")
-              ? "Movies, series & artwork \u00b7 Use the API Key (v3 auth) from your TMDB account’s API settings."
-              : "Playback & cloud library \u00b7 Use the API key from your Premiumize account.";
+            : "Movies, series & artwork \u00b7 Use the API Key (v3 auth) from your TMDB account’s API settings.";
         explanation.addView(activity.text(description, 16));
         LinearLayout layout = activity.row();
         layout.setGravity(Gravity.TOP);
         activity.page.addView(layout);
-        // Phone sign-in or entry; Premiumize offers it only until connected.
-        LinearLayout phone = null;
-        if (!(service.equals("Premiumize") && connected)) {
-            phone = activity.vertical();
+        // Typing on a phone instead of with the remote.
+        LinearLayout phone = activity.vertical();
+        {
             phone.setPadding(activity.dp(20), activity.dp(10), activity.dp(20), activity.dp(20));
             phone.setBackground(activity.box(0xff131b27));
             LinearLayout.LayoutParams phoneSize = new LinearLayout.LayoutParams(activity.dp(320), -2);
@@ -219,9 +216,6 @@ final class SettingsScreens {
         if (service.equals("TMDB")) form.addView(
             activity.compactText("Find your key at themoviedb.org/settings/api", 13)
         );
-        if (service.equals("Premiumize")) form.addView(
-            activity.compactText("Find your API key at premiumize.me/account", 13)
-        );
         TextView status = activity.compactText(
             connected ? "Set up · saved details are kept until a replacement is checked" : "Not set up",
             14
@@ -234,9 +228,7 @@ final class SettingsScreens {
             inputs.get(0).setHint("https://tv.example.org");
             inputs.add(activity.field(form, "Box token", true, ""));
         } else {
-            inputs.add(
-                activity.field(form, service.equals("TMDB") ? "API Key (v3 auth)" : "API key", true, "")
-            );
+            inputs.add(activity.field(form, "API Key (v3 auth)", true, ""));
             inputs.get(0).setHint("Enter your key");
         }
         CheckBox reveal = new CheckBox(activity);
@@ -291,10 +283,9 @@ final class SettingsScreens {
                         success = true;
                     } else {
                         String credential = values.get(0);
-                        if (service.equals("TMDB")) new JSONObject(
+                        new JSONObject(
                             Network.text(MediaRepository.tmdbUrl("trending/all/week", credential), null, false)
                         ).getJSONArray("results");
-                        else activity.media.premiumize("account/info", credential);
                         activity.secrets.put(key, credential);
                         success = true;
                         result = "Connected";
@@ -325,12 +316,7 @@ final class SettingsScreens {
             });
         });
         // Long keys, links and passwords: offer a phone instead of the remote.
-        if (phone != null) {
-            if (service.equals("Premiumize")) PremiumizeLink.add(activity, phone, () ->
-                accountScreen(service, back)
-            );
-            else PhoneKeyPanel.add(activity, phone, service, inputs, save);
-        }
+        PhoneKeyPanel.add(activity, phone, service, inputs, save);
         if (connected) form.addView(
             activity.button(server ? "Remove" : "Disconnect", () ->
                 SidePanel.of(activity, (server ? "Remove " : "Disconnect ") + service + "?")
@@ -492,40 +478,6 @@ final class SettingsScreens {
         );
     }
 
-    /**
-     * One switch for automatic play of films and series (they were two). On means both are on; the
-     * two preferences keep their keys, so a box with only one of them on shows Off until changed.
-     */
-    private void automaticPlay(LinearLayout body) {
-        boolean[] on = {
-            activity.prefs.getBoolean(AutoPlayback.MOVIES, true) &&
-                activity.prefs.getBoolean(AutoPlayback.SERIES, true),
-        };
-        TextView[] value = new TextView[1];
-        Button[] button = new Button[1];
-        value[0] = settingCard(
-            body,
-            "Automatic play",
-            "Pick the best source by itself when you press Play on a film or episode",
-            on[0] ? "On" : "Off",
-            on[0],
-            on[0] ? "Turn off" : "Turn on",
-            () -> {
-                on[0] = !on[0];
-                activity.prefs
-                    .edit()
-                    .putBoolean(AutoPlayback.MOVIES, on[0])
-                    .putBoolean(AutoPlayback.SERIES, on[0])
-                    .apply();
-                value[0].setText(on[0] ? "On" : "Off");
-                statusColour(value[0], on[0]);
-                button[0].setText(on[0] ? "Turn off" : "Turn on");
-            }
-        );
-        LinearLayout card = (LinearLayout) body.getChildAt(body.getChildCount() - 1);
-        button[0] = (Button) card.getChildAt(card.getChildCount() - 1);
-    }
-
     private void settingsTab(LinearLayout body, String tab) {
         body.removeAllViews();
         if (tab.equals("Accounts")) {
@@ -547,23 +499,22 @@ final class SettingsScreens {
         } else if (tab.equals("Playback")) {
             heading(body, "Films and series");
             toggle(body, "Resume playback", "Continue from where you stopped", "resume", true);
-            automaticPlay(body);
             String[] qualityNames = { "720p", "1080p", "4K" };
             int[] qualityValues = { 720, 1080, 2160 };
             TextView[] qualityLabel = new TextView[1];
-            int preferred = activity.prefs.getInt(AutoPlayback.QUALITY, 1080);
+            int preferred = activity.prefs.getInt(FilmPlayerActivity.QUALITY, 1080);
             qualityLabel[0] = settingCard(
                 body,
-                "Automatic play quality",
-                "Prefer this resolution or lower; try a higher one only if needed",
+                "Picture quality",
+                "The best picture films and series ask for. Lower it if they keep stopping to load",
                 preferred >= 2160 ? "4K" : preferred >= 1080 ? "1080p" : "720p",
                 false,
                 "Change",
                 () -> {
-                    int current = activity.prefs.getInt(AutoPlayback.QUALITY, 1080);
-                    SidePanel.of(activity, "Automatic play quality")
+                    int current = activity.prefs.getInt(FilmPlayerActivity.QUALITY, 1080);
+                    SidePanel.of(activity, "Picture quality")
                         .choices(qualityNames, current >= 2160 ? 2 : current >= 1080 ? 1 : 0, which -> {
-                            activity.prefs.edit().putInt(AutoPlayback.QUALITY, qualityValues[which]).apply();
+                            activity.prefs.edit().putInt(FilmPlayerActivity.QUALITY, qualityValues[which]).apply();
                             qualityLabel[0].setText(qualityNames[which]);
                         })
                         .show();
@@ -573,14 +524,6 @@ final class SettingsScreens {
             languagePreference(body, "Audio track", "audioLanguage", "eng,en", false);
             languagePreference(body, "Subtitles", "subtitleLanguage", "none", true);
             SubtitleSettings.cards(this, activity, body);
-            heading(body, "Connections");
-            toggle(
-                body,
-                "Allow http:// links",
-                "For providers without https://. Applies to the whole app: accounts, channels and films",
-                "http",
-                false
-            );
         } else {
             heading(body, "System");
             toggle(

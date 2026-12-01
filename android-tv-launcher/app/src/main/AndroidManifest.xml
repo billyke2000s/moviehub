@@ -21,7 +21,7 @@
     <service android:name=".ProviderService" android:process=":providers" android:isolatedProcess="true" android:exported="false"/>
     <service android:name=".FastProviderService" android:process=":provider_fast" android:isolatedProcess="true" android:exported="false" android:enabled="true"/>
     <provider android:name=".UpdateApkProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true"/>
-    <activity android:name=".VlcPlaybackActivity" android:exported="false" android:screenOrientation="landscape"/>
+    <activity android:name=".FilmPlayerActivity" android:exported="false" android:screenOrientation="landscape"/>
     <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>

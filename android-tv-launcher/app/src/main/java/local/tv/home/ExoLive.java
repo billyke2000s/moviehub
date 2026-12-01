@@ -355,6 +355,11 @@ final class ExoLive {
      * menu lasts until the next channel opens.
      */
     private static void applyLanguages() {
+        applyLanguages(player, app);
+    }
+
+    /** As {@link #applyLanguages()}, for any ExoPlayer (the film player uses it too). */
+    static void applyLanguages(ExoPlayer player, Context app) {
         if (player == null || app == null) return;
         android.content.SharedPreferences prefs = app.getSharedPreferences("ui", Context.MODE_PRIVATE);
         String audio = prefs.getString("audioLanguage", "eng,en"),
@@ -374,7 +379,7 @@ final class ExoLive {
     }
 
     /** Subtitle size and background from Settings → Playback ({@link SubtitleStyle}). */
-    private static void styleSubtitles(PlayerView picture) {
+    static void styleSubtitles(PlayerView picture) {
         SubtitleView subtitles = picture.getSubtitleView();
         if (subtitles == null) return;
         android.content.SharedPreferences prefs = picture.getContext().getSharedPreferences("ui", 0);

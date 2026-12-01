@@ -5,7 +5,7 @@ import java.time.ZoneOffset;
 import java.util.*;
 import org.json.*;
 
-/** Discover the next aired episode and open it through fresh managed sources. */
+/** Discover the next aired episode and play it with a fresh link from the MovieHub server. */
 final class SeriesPlayback {
 
     private final MainActivity activity;
@@ -87,24 +87,6 @@ final class SeriesPlayback {
         return metadata.optString("imdb_id", external == null ? "" : external.optString("imdb_id"));
     }
 
-    /** Continue Watching can restore an episode after the app process was restarted. */
-    static void restore(JSONObject metadata) {
-        if (metadata == null || !metadata.has("episodeKey")) return;
-        JSONObject previous = SourcesScreen.Binge.metadata;
-        if (
-            previous != null && metadata.optString("episodeKey").equals(previous.optString("episodeKey"))
-        ) return;
-        SourcesScreen.Binge.remember(
-            imdb(metadata),
-            metadata.optInt("season", -1),
-            metadata.optInt("episode", -1),
-            metadata.optString("name", "Series"),
-            "Series",
-            metadata,
-            null
-        );
-    }
-
     interface Metadata {
         JSONObject get(String path) throws Exception;
     }
@@ -121,8 +103,13 @@ final class SeriesPlayback {
         }
     }
 
-    static Next resolve(JSONObject current, int season, int episode, Metadata tmdb, String today)
-        throws Exception {
+    static Next resolve(
+        JSONObject current,
+        int season,
+        int episode,
+        Metadata tmdb,
+        String today
+    ) throws Exception {
         int id = current.optInt("tmdbId", current.optInt("id"));
         if (id <= 0) throw new IllegalArgumentException("Series metadata unavailable");
         if (imdb(current).isEmpty() || !current.has("name")) {
@@ -178,8 +165,13 @@ final class SeriesPlayback {
         return EpisodeOrder.next(items, after, today);
     }
 
-    private static Next prepare(JSONObject current, int season, int episode, JSONArray episodes, int id)
-        throws JSONException {
+    private static Next prepare(
+        JSONObject current,
+        int season,
+        int episode,
+        JSONArray episodes,
+        int id
+    ) throws JSONException {
         JSONObject metadata = new JSONObject(current.toString());
         metadata.put("id", id).put("tmdbId", id);
         metadata
@@ -199,16 +191,14 @@ final class SeriesPlayback {
     }
 
     void next() {
-        String imdb = SourcesScreen.Binge.imdb;
-        int season = SourcesScreen.Binge.season,
-            episode = SourcesScreen.Binge.episode;
-        JSONObject current = SourcesScreen.Binge.metadata;
-        if (imdb == null || season < 0 || episode <= 0 || current == null) return;
-        String kind = SourcesScreen.Binge.kind;
+        JSONObject current = ServerPlayback.Binge.metadata;
+        if (current == null) return;
+        int season = current.optInt("season", -1),
+            episode = current.optInt("episode", -1);
+        if (season < 0 || episode <= 0) return;
         String title = current.optString("name", "Series");
-        activity.screen("Up next", () ->
-            activity.seriesScreens.seasons(current.optInt("tmdbId", current.optInt("id")), title, season)
-        );
+        int id = current.optInt("tmdbId", current.optInt("id"));
+        activity.screen("Up next", () -> activity.seriesScreens.seasons(id, title, season));
         activity.page.addView(activity.muted("Finding the next episode…", 16));
         activity.async(
             () -> lookup(current, season, episode),
@@ -220,12 +210,7 @@ final class SeriesPlayback {
                         "You're up to date",
                         "No further aired episode is available in the catalogue.",
                         "View episodes",
-                        () ->
-                            activity.seriesScreens.seasons(
-                                current.optInt("tmdbId", current.optInt("id")),
-                                title,
-                                season
-                            )
+                        () -> activity.seriesScreens.seasons(id, title, season)
                     );
                     return;
                 }
@@ -233,27 +218,9 @@ final class SeriesPlayback {
                     next.metadata.optString("name", title) + " · S" + next.season + " E" + next.episode;
                 if (!next.metadata.optString("episodeTitle").isEmpty()) label +=
                     " · " + next.metadata.optString("episodeTitle");
-                final String nextTitle = label;
-                // Every episode gets fresh links and the same managed backup session as Play/Resume.
-                String nextImdb = imdb(next.metadata);
-                if (nextImdb.isEmpty()) nextImdb = imdb;
-                final String sourceImdb = nextImdb;
-                Runnable search = () -> {
-                    activity.playbackTitle = next.metadata;
-                    activity.sources.torrentSources(sourceImdb, next.season, next.episode, nextTitle, kind);
-                };
-                if (AutoPlayback.enabled(activity, next.season)) {
-                    activity.toast("Searching for the next episode…");
-                    search.run();
-                } else {
-                    activity.pageTitle(
-                        activity.page,
-                        "Next episode",
-                        nextTitle,
-                        "Find a fresh source to continue watching."
-                    );
-                    activity.page.addView(activity.button("Search for the next episode", search));
-                }
+                activity.playbackTitle = next.metadata;
+                activity.seriesScreens.seasons(id, title, next.season);
+                ServerPlayback.play(activity, next.metadata, label);
             }
         );
     }

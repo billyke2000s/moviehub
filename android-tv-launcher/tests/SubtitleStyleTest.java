@@ -14,16 +14,6 @@ public final class SubtitleStyleTest {
         same("index of extra large", 3, SubtitleStyle.index(160));
         same("index of unknown", 1, SubtitleStyle.index(-5));
         same("name", "Small", SubtitleStyle.name(75));
-        same(
-            "VLC options with background",
-            Arrays.asList("--sub-text-scale=130", "--freetype-background-opacity=160"),
-            SubtitleStyle.vlcOptions(130, true)
-        );
-        same(
-            "VLC options without background",
-            Arrays.asList("--sub-text-scale=100", "--freetype-background-opacity=0"),
-            SubtitleStyle.vlcOptions(42, false)
-        );
         same("Media3 size", 0.08f, SubtitleStyle.exoFraction(0.0533f, 160) > 0.079f ? 0.08f : -1f);
         same("Media3 normal size unchanged", 0.0533f, SubtitleStyle.exoFraction(0.0533f, 100));
         same("Media3 background", 0xA0000000, SubtitleStyle.exoBackground(true));
