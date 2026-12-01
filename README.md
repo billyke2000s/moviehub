@@ -2,9 +2,9 @@
 
 **Films, series and live TV, together on your Android TV.**
 
-MovieHub brings browsing, playback, live-channel guides and your installed TV apps into one remote-friendly interface. You can connect your own services, choose a stream when several are available, and pick up where you left off.
+MovieHub brings browsing, playback, a live-channel guide and your installed TV apps into one remote-friendly launcher, and picks up where you left off.
 
-MovieHub is an independent app. **It does not host films, series or live channels, and it is not a streaming subscription.** Content comes from public listings and services you choose to use. Availability varies.
+MovieHub is an independent app. **It does not host films, series or live channels, and it is not a streaming subscription.** The box gets its channel list, programme guide and film links from a MovieHub server that whoever looks after the box runs (see [docs/SERVER_API.md](docs/SERVER_API.md)). Availability varies.
 
 [![Android 7.1+](https://img.shields.io/badge/Android-7.1%2B-3DDC84?logo=android&logoColor=white)](https://www.android.com/tv/)
 [![MIT license](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
@@ -19,7 +19,7 @@ MovieHub is made for **Android TV devices running Android 7.1 or newer**, includ
 1. Download **home.apk** using the button above, or open the **Downloader** app on your TV device and enter code **5881724**.
 2. Open the downloaded file and allow installation from that source if Android asks.
 3. Launch MovieHub and follow the on-screen setup.
-4. Add the services you want to use. You can start with public Live TV lists, or connect your own film, series and TV services.
+4. In **Settings → Accounts**, set up the **MovieHub server** (its address and this box's token) and your **TMDB** key.
 
 If you already have MovieHub installed, use its **Update** button when a newer signed version is available. You normally don't need to uninstall it first.
 
@@ -28,31 +28,27 @@ If you already have MovieHub installed, use its **Update** button when a newer s
 | | |
 | --- | --- |
 | **Find something to watch** | Browse films and series by title, genre and other filters. Artwork and descriptions come from TMDB. |
-| **Watch live TV** | Browse channels in a TV-style guide, including public channel lists and any playlists or providers you connect. |
-| **Pick a source** | Use automatic playback or choose an available source yourself. If a stream fails, the app can try alternatives when they exist. |
+| **Watch live TV** | Browse the server's channels in a satellite-style guide, with International and channel groups. |
+| **Just press Play** | The MovieHub server finds a link. If it fails, MovieHub asks for the next one by itself and carries on where it stopped. |
 | **Keep your place** | Save favourites and use My list and Continue watching. |
 | **Open your other apps** | Get to installed Android TV apps without leaving the launcher. |
 
-The live TV guide and film/series player use different playback engines. Not every provider, channel, subtitle or stream format works on every device.
+Live TV and films both play on Android's ExoPlayer. Not every stream or audio format works on every device.
 
 ## Set up your services
 
-Go to **Settings** to choose what MovieHub can access:
+Go to **Settings → Accounts**:
 
-- **Accounts:** connect supported services such as TMDB, Xtream and your own M3U playlist. Where offered, you can enter details on the TV or use your phone.
-- **Setup → Free channels:** select public Live TV services and channel lists.
-- **Setup → Premiumize:** connect an optional Premiumize account and manage its cloud options.
-- **Setup → Nuvio Sports:** on version **1.0.21 or later**, connect an independent Nuvio Live Sports server if you use one. It is not bundled with MovieHub, and live-stream availability is not guaranteed.
-
-**TMDB provides film and series information, not streaming access.** You may need your own TMDB API key to use the film and series catalogue. Other services have their own requirements.
+- **MovieHub server:** the server's address and this box's token. Type them with the remote or use your phone. Without it, Home and your apps still work; Live TV, films and series need it.
+- **TMDB:** an API key for film and series information. **TMDB provides information, not streaming access.**
 
 ## Using MovieHub
 
-**Films and series:** open a title, select Play or Sources, and choose a stream if more than one is found. Use the Browse controls to narrow down what you're looking for.
+**Films and series:** open a title and select Play (or pick an episode). If a link doesn't work MovieHub tries the next one; **More → Try another link** does it by hand.
 
-**Live TV:** choose a channel in the guide. Use the on-screen buttons at the bottom (press BACK to reach them); remotes with real colour keys can press them directly. CH+ and CH- move one channel at a time. Up from the top row reaches the mini-player (OK goes back to that channel); Up again carries on to the previous page. You can open sources, audio and subtitle options from the player.
+**Live TV:** choose a channel in the guide. Use the on-screen buttons at the bottom (press BACK to reach them); remotes with real colour keys can press them directly. CH+ and CH- move one channel at a time. Up from the top row reaches the mini-player (OK goes back to that channel); Up again carries on to the previous page. You can open audio and subtitle options from the player.
 
-**Help:** go to **Settings → System → Help** for common problems such as missing internet or low playback quality. Technical information lives under **Settings → Setup → Engineer view**.
+**Help:** go to **Settings → System → Help** for common problems such as missing internet, the MovieHub server not answering, or films that keep stopping to load. Technical information lives under **Settings → Setup → Engineer view**.
 
 ### Updates
 
@@ -62,7 +58,7 @@ There is also a separate [MovieHub Experimental](https://github.com/billyke2000s
 
 ## Questions and problems
 
-**A channel or film won't play.** Streams come from different providers and can expire, be unavailable in your region or use an unsupported format. Try another source if MovieHub finds one. A listed provider does not guarantee a playable stream.
+**A channel or film won't play.** Links come from websites through the MovieHub server and can expire or use an unsupported format. MovieHub asks the server for another link by itself; if it says "MovieHub server is offline", the server needs looking at, not the box.
 
 **I can't see films or series.** Check your TMDB setup and internet connection. MovieHub uses TMDB for catalogue information.
 
@@ -87,7 +83,7 @@ MovieHub is open source. Build instructions, implementation notes and verificati
 
 ## Content and privacy
 
-MovieHub does not host, store or distribute movies, episodes, channels or streams. Public lists and connected services are supplied by third parties; you are responsible for accessing only content you are entitled to use. MovieHub is not affiliated with broadcasters, streaming brands or source providers.
+MovieHub does not host, store or distribute movies, episodes, channels or streams. Links reach the box through its MovieHub server from third parties; you are responsible for accessing only content you are entitled to use. MovieHub is not affiliated with broadcasters, streaming brands or source providers.
 
 Connected account details are kept on the device using the app's protected storage. See [Security](SECURITY.md) for implementation details and how to report a vulnerability privately.
 
