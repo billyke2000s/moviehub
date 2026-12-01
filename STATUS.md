@@ -4,13 +4,16 @@ Current state only. Keep this file to about one screen: overwrite it, do not add
 History is in [CHANGELOG.md](CHANGELOG.md); old status notes are in
 [docs/history/STATUS.md](docs/history/STATUS.md).
 
-_Last updated: 1 December 2026, on branch `claude/slim-experimental` (PR #270, not merged, not published)._
+_Last updated: 1 December 2026, on branch `claude/slim-experimental` (PR #270, not merged; published only as MovieHub Experimental)._
 
 ## Published
 
 - **MovieHub 1.0.30**, the main app, is unchanged by this branch. The feed's `update.json` is
   authoritative.
-- **MovieHub Experimental**: nothing from this branch has been published to `android-tv-experimental`.
+- **MovieHub Experimental exp-18 slim (version code 22)**, published 1 December 2026 from this branch
+  to `android-tv-experimental` by run 46602599139. Public `home.apk` downloaded and checked:
+  5,865,692 bytes, SHA-256 `059c261d…86c3f5` matching `update.json`, package
+  `local.tv.home.experimental`, same signing certificate as MovieHub 1.0.30, no native code.
 
 ## This branch: slim MovieHub Experimental
 
