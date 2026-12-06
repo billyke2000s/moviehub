@@ -61,7 +61,7 @@ dependencies {
     implementation 'com.google.zxing:core:3.5.3'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'androidx.test:runner:1.6.2'
-    implementation 'org.videolan.android:libvlc-all:3.7.0'
+    implementation 'org.videolan.android:libvlc-all:3.7.8'
     implementation 'androidx.work:work-runtime:2.12.0'
 }
 
