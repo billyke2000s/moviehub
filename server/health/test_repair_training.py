@@ -3,6 +3,8 @@ import json
 import unittest
 from pathlib import Path
 from training.evaluate import score
+from training.model import encode
+from training.repo_cases import regression_cases
 from training.repair_data import prepare, read_jsonl
 
 
@@ -29,6 +31,34 @@ class TrainingDataTests(unittest.TestCase):
         rows[0]['outcome'] = 'access_denied'
         with self.assertRaisesRegex(ValueError, 'contradict'):
             prepare(rows)
+
+class ModelBuildTests(unittest.TestCase):
+    def test_labels_train_only_on_response_and_eos(self):
+        class Tokenizer:
+            eos_token_id = 99
+
+            def apply_chat_template(self, prompt, **kwargs):
+                return 'prompt'
+
+            def __call__(self, value, **kwargs):
+                return {'input_ids': [1, 2] if value == 'prompt' else [3, 4]}
+
+        row = {'incident': 'fixture', 'prompt': [], 'completion': [{'content': 'response'}]}
+        encoded = encode(row, Tokenizer(), 5)
+        self.assertEqual(encoded['input_ids'], [1, 2, 3, 4, 99])
+        self.assertEqual(encoded['labels'], [-100, -100, 3, 4, 99])
+        with self.assertRaisesRegex(ValueError, 'fixture exceeds'):
+            encode(row, Tokenizer(), 4)
+
+    def test_repo_regressions_have_a_reference_patch(self):
+        rows = read_jsonl(Path(__file__).parent / 'training/fixtures.jsonl')
+        regressions = list(regression_cases())
+        self.assertEqual(len(regressions), 3)
+        splits = prepare([*rows, *regressions])
+        for row in [*splits['train'], *splits['heldout']]:
+            if row['incident'].startswith('repo-regression-'):
+                self.assertEqual(score(row, json.loads(row['completion'][0]['content'])), 'reference_match')
+
 
 if __name__ == '__main__':
     unittest.main()
