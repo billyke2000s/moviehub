@@ -67,7 +67,7 @@ class RepairTests(unittest.TestCase):
         ]})
         self.assertNotIn('<script>', html)
         self.assertIn('Catalogue reachable', html)
-        self.assertIn('No device result', html)
+        self.assertIn('No server playback result', html)
 
     def test_incomplete_live_retry_does_not_confirm_a_failure(self):
         results = health.live_with_retry(lambda ids=(): [] if ids else [
@@ -76,10 +76,45 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(results, {})
 
 
+class LocalEmulatorTests(unittest.TestCase):
+    def test_adb_target_is_local_and_fixed(self):
+        with mock.patch.dict(os.environ, {
+            'ANDROID_SERIAL': 'physical-box',
+            'ADB_SERVER_SOCKET': 'tcp:192.0.2.10:5037',
+            'ANDROID_ADB_SERVER_ADDRESS': '192.0.2.10',
+        }):
+            env = verify_vod.local_adb_env()
+        self.assertEqual(env['ANDROID_SERIAL'], 'emulator-5560')
+        self.assertEqual(env['ADB_SERVER_SOCKET'], 'tcp:127.0.0.1:5037')
+        self.assertNotIn('ANDROID_ADB_SERVER_ADDRESS', env)
+
+    def test_occupied_emulator_is_left_alone(self):
+        with mock.patch.object(verify_vod.subprocess, 'run',
+                               return_value=mock.Mock(stdout='emulator-5560\tdevice\n')), \
+                mock.patch.object(verify_vod.subprocess, 'Popen') as launch:
+            with self.assertRaisesRegex(RuntimeError, 'already in use'), verify_vod.local_emulator(None, {}):
+                self.fail('Audit reached an existing emulator')
+        launch.assert_not_called()
+
+    def test_own_emulator_is_stopped_after_failed_playback(self):
+        process = mock.Mock()
+        process.poll.return_value = None
+        with tempfile.TemporaryDirectory() as destination, \
+                mock.patch.object(verify_vod.subprocess, 'run', return_value=mock.Mock(stdout='')), \
+                mock.patch.object(verify_vod.subprocess, 'Popen', return_value=process) as launch, \
+                mock.patch.object(verify_vod, 'wait_for_boot'):
+            with self.assertRaisesRegex(RuntimeError, 'failed playback'):
+                with verify_vod.local_emulator(Path(destination), {}):
+                    raise RuntimeError('failed playback')
+        self.assertIn('-no-window', launch.call_args.args[0])
+        process.terminate.assert_called_once()
+        process.wait.assert_called_once()
+
+
 class PlaybackEvidenceTests(unittest.TestCase):
     def test_unverified_decoder_never_calls_vision(self):
         with mock.patch.object(verify_vod, 'chat') as chat:
-            result = verify_vod.inspect({'title': 'Demo', 'status': 'no_decoded_video'}, None, 'box')
+            result = verify_vod.inspect({'title': 'Demo', 'status': 'no_decoded_video'}, None, {})
         chat.assert_not_called()
         self.assertEqual(result['result'], 'Playback not verified')
 
@@ -95,10 +130,10 @@ class PlaybackEvidenceTests(unittest.TestCase):
                                     (1, 'Screen evidence inconclusive')]:
                 with self.subTest(value=value), mock.patch.object(verify_vod, 'chat',
                                                                   return_value={'visibleVideo': value}):
-                    result = verify_vod.inspect(row, Path(directory), 'box')
+                    result = verify_vod.inspect(row, Path(directory), {})
                     self.assertEqual(result['result'], expected)
             with mock.patch.object(verify_vod, 'chat', side_effect=TimeoutError):
-                result = verify_vod.inspect(row, Path(directory), 'box')
+                result = verify_vod.inspect(row, Path(directory), {})
                 self.assertEqual(result['result'], 'Vision check unavailable')
 
 

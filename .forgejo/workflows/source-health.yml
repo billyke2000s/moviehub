@@ -35,19 +35,18 @@ jobs:
               run: |
                   python3 server/health/dashboard.py "$HEALTH_REPORT"
                   python3 server/health/auto_fix.py "$HEALTH_REPORT"
-            - name: Verify the selected VOD sample on the dedicated TV
-              if: vars.MOVIEHUB_AUDIT_PROVIDER != '' && vars.MOVIEHUB_AUDIT_TMDB != '' && vars.MOVIEHUB_AUDIT_SERIAL != ''
+            - name: Play the selected VOD sample on the server
+              if: vars.MOVIEHUB_AUDIT_PROVIDER != '' && vars.MOVIEHUB_AUDIT_TMDB != ''
               continue-on-error: true
               env:
                   OLLAMA_URL: ${{ vars.MOVIEHUB_OLLAMA_URL || 'http://127.0.0.1:11434' }}
                   OLLAMA_VISION_MODEL: ${{ vars.MOVIEHUB_OLLAMA_VISION_MODEL || 'qwen2.5vl:3b' }}
-                  ANDROID_SERIAL: ${{ vars.MOVIEHUB_AUDIT_SERIAL }}
                   VOD_AUDIT_PROVIDER: ${{ vars.MOVIEHUB_AUDIT_PROVIDER }}
                   VOD_AUDIT_TMDB: ${{ vars.MOVIEHUB_AUDIT_TMDB }}
               run: |
                   python3 server/health/verify_vod.py "$VOD_AUDIT_PROVIDER" "$VOD_AUDIT_TMDB" \
-                    "/srv/moviehub/health/device/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT:-1}" \
-                    --dashboard-status /srv/moviehub/health/dashboard/device.json
+                    "/srv/moviehub/health/playback/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT:-1}" \
+                    --dashboard-status /srv/moviehub/health/dashboard/playback.json
             - name: Refresh dashboard
               if: always()
               run: |

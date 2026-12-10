@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run an approved VOD candidate on the physical TV and save playback evidence."""
+"""Play a reviewed VOD candidate in MovieHub on the server and save playback evidence."""
 import argparse
 import base64
 import datetime
@@ -7,15 +7,79 @@ import json
 import os
 import re
 import subprocess
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from auto_fix import ROOT, chat, git
 from check_sources import atomic_write
 
+AVD = 'moviehub-audit'
+PORT = 5560
+SERIAL = f'emulator-{PORT}'
+
 FRAME_NAME = re.compile(r'audit-[a-f0-9-]{36}-(10|20|30)\.jpg')
 
 
-def inspect(row, destination, serial):
+def local_adb_env():
+    env = os.environ.copy()
+    for key in ('ANDROID_ADB_SERVER_ADDRESS', 'ANDROID_ADB_SERVER_PORT', 'ADB_SERVER_HOST', 'ADB_SERVER_PORT'):
+        env.pop(key, None)
+    env.update(ADB_SERVER_SOCKET='tcp:127.0.0.1:5037', ANDROID_SERIAL=SERIAL)
+    return env
+
+
+def adb_value(env, *args):
+    response = subprocess.run(['adb', '-s', SERIAL, *args], env=env, capture_output=True,
+                              timeout=5, text=True)
+    return response.stdout.strip() if response.returncode == 0 else ''
+
+
+def wait_for_boot(process, env, timeout=240):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError('Emulator exited during boot')
+        try:
+            identity = adb_value(env, 'emu', 'avd', 'name').splitlines()
+            if identity and identity[0] == AVD:
+                booted = adb_value(env, 'shell', 'getprop', 'sys.boot_completed') == '1'
+                if booted and process.poll() is None:
+                    return
+        except subprocess.TimeoutExpired:
+            pass
+        time.sleep(2)
+    raise RuntimeError('Emulator boot timed out')
+
+
+@contextmanager
+def local_emulator(destination, env):
+    # Refuse an occupied serial before spawning; only stop our own subprocess.
+    listed = subprocess.run(['adb', 'devices'], env=env, check=True, capture_output=True,
+                            timeout=10, text=True).stdout
+    if any(line.split()[:1] == [SERIAL] for line in listed.splitlines()):
+        raise RuntimeError(f'{SERIAL} is already in use')
+    with (destination / 'emulator.log').open('w', encoding='utf-8') as log:
+        process = subprocess.Popen(
+            ['emulator', '-avd', AVD, '-port', str(PORT), '-no-window', '-no-snapshot',
+             '-read-only', '-gpu', 'swiftshader', '-no-audio', '-camera-back', 'none',
+             '-camera-front', 'none', '-accel', 'on'],
+            stdout=log, stderr=subprocess.STDOUT, env=env,
+        )
+        try:
+            wait_for_boot(process, env)
+            yield
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+
+def inspect(row, destination, env):
     result = {'title': row['title'], 'decoder': row['status']}
     proof = row.get('screenProof', {})
     if (row['status'] != 'verified' or not proof.get('continuous')
@@ -27,8 +91,8 @@ def inspect(row, destination, serial):
     frames = []
     for name in files:
         data = subprocess.run(
-            ['adb', '-s', serial, 'exec-out', 'run-as', 'local.tv.home.audit', 'cat', 'files/' + name],
-            check=True, capture_output=True, timeout=10,
+            ['adb', '-s', SERIAL, 'exec-out', 'run-as', 'local.tv.home.audit', 'cat', 'files/' + name],
+            env=env, check=True, capture_output=True, timeout=10,
         ).stdout
         if not data.startswith(b'\xff\xd8') or not data.endswith(b'\xff\xd9') or len(data) > 500_000:
             return {**result, 'result': 'Screen evidence unavailable'}
@@ -58,29 +122,28 @@ def main():
     parser.add_argument('tmdb', choices=['10331', '27205', '45486'],
                         help='TMDB ID of an authorized movie supported by the app audit')
     parser.add_argument('destination', type=Path, help='New private directory for this run')
-    parser.add_argument('--dashboard-status', type=Path, help='Where to record the latest device result')
+    parser.add_argument('--dashboard-status', type=Path, help='Where to record the latest server playback result')
     args = parser.parse_args()
     if not re.fullmatch(r'[a-zA-Z0-9_:.-]{1,100}', args.provider):
         parser.error('Invalid provider ID')
     if git('status', '--porcelain').strip():
         parser.error('Run from a clean checkout of the reviewed test commit')
-    serial = os.environ.get('ANDROID_SERIAL')
-    if not serial:
-        parser.error('Set ANDROID_SERIAL to the ADB serial of the test TV')
     destination = args.destination.resolve()
     destination.mkdir(mode=0o700, parents=True)
     report = destination / 'player.jsonl'
-    env = {**os.environ, 'VOD_AUDIT_REPORT': str(report), 'VOD_AUDIT_TMDB': args.tmdb, 'VOD_VISUAL_AUDIT': '1'}
+    env = local_adb_env()
+    env.update(VOD_AUDIT_REPORT=str(report), VOD_AUDIT_TMDB=args.tmdb, VOD_VISUAL_AUDIT='1')
     status = 'Playback not verified'
     try:
-        subprocess.run(['bash', 'android-tv-launcher/tests/run-live-vod-audit.sh', '0', '1', args.provider],
-                       cwd=ROOT, env=env, timeout=3600, check=True)
-        rows = [json.loads(line) for line in report.read_text().splitlines()]
-        samples = [inspect(row, destination, serial) for row in rows if row['kind'] == 'playback'
-                   and row['website'] == args.provider and str(row['tmdb']) == args.tmdb]
-    except (subprocess.SubprocessError, OSError) as error:
+        with local_emulator(destination, env):
+            subprocess.run(['bash', 'android-tv-launcher/tests/run-live-vod-audit.sh', '0', '1', args.provider],
+                           cwd=ROOT, env=env, timeout=3600, check=True)
+            rows = [json.loads(line) for line in report.read_text().splitlines()]
+            samples = [inspect(row, destination, env) for row in rows if row['kind'] == 'playback'
+                       and row['website'] == args.provider and str(row['tmdb']) == args.tmdb]
+    except (subprocess.SubprocessError, OSError, RuntimeError) as error:
         samples = []
-        status = f'Device check incomplete ({type(error).__name__})'
+        status = f'Server playback check incomplete ({error if isinstance(error, RuntimeError) else type(error).__name__})'
     passed = any(row['result'] == 'Verified playback' for row in samples)
     if passed:
         status = 'Verified playback'

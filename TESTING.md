@@ -14,9 +14,11 @@ Older, dated sections are kept in [docs/history/TESTING.md](docs/history/TESTING
   broken packages fall back to the APK's scrapers. Desktop CPython only, not Chaquopy on a device.
 - `python3 server/gate/test_gate.py` and `python3 -m unittest discover -s server/health` check
   source-broken decisions, patch scope, dashboard output and the playback verdict with offline fixtures.
-- `server/health/verify_vod.py` runs the opt-in VOD audit on a dedicated physical Android TV
-  device with ADB. It needs the Android build toolchain, a configured local vision model and
-  a supported sample title. Screenshots and a device result stay on the runner.
+- `server/health/verify_vod.py` runs the VOD audit on a server-hosted Android emulator.
+  It needs the Android build toolchain, KVM, a configured local vision model and a supported
+  sample title. Screenshots and the playback result stay on the runner.
+- The VOD recovery CI job plays a loopback movie fixture in MovieHub and checks that
+  its emulator display provides three captures while the playback clock and decoder advance.
 
 ## Unreleased: Playwright provider analysis
 

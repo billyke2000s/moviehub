@@ -18,8 +18,9 @@ the loader returns to the APK's scrapers and the package is rejected. Server-sid
 
 The home Forgejo runner uses the existing provider probes daily. The local Ollama repair step
 produces single-file candidate patches from an explicit provider configuration. A separate
-Android audit package tests a selected VOD sample through the app’s normal player and
-combines player telemetry with local analysis of captured display frames. See [the home
+Android audit package runs on a headless emulator on the server. It tests a selected VOD
+sample through the app’s normal player and combines player telemetry with local analysis
+of captured display frames. See [the home
 server guide](server/README.md#6-daily-audit-local-models-and-tv-playback).
 
 ## Playwright browser inspection of provider changes (merged via PR #230)

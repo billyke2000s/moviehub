@@ -3,8 +3,8 @@
 The home server runs the Live TV and film source probes once daily at 04:17 UTC. It
 records what responded, retries Live TV failures after five minutes, and keeps the existing
 Forgejo issues and phone alerts. A local coding model can prepare a patch for an enabled
-provider after a repeated failure. MovieHub's optional on-device VOD check uses a separate
-test APK and stores screen evidence alongside player results.
+provider after a repeated failure. For configured VOD playback, the server boots Android in the background, opens MovieHub
+and stores screen evidence alongside player results.
 
 New installs: someone types your Downloader code → "Enter login" → the code your phone just made →
 the APK downloads. The code works once, for 5 minutes.
@@ -158,29 +158,43 @@ SSH forward by running this as the `moviehub` user inside the container:
 python3 -m http.server 8090 --bind 127.0.0.1 --directory /srv/moviehub/health/dashboard
 ```
 
-For the optional daily on-device check, install the Android toolchain from [Development](../DEVELOPMENT.md)
-on the Forgejo runner and authorize ADB on a dedicated Android TV box. Set
-`MOVIEHUB_AUDIT_SERIAL` to its serial, `MOVIEHUB_AUDIT_PROVIDER` to the exact authorized VOD
-provider ID without `vod:`, and `MOVIEHUB_AUDIT_TMDB` to a supported title ID. Use a sample
-you are authorized to play. The built-in Night of the Living Dead test uses ID `10331`.
-The box should be idle because the test opens the player. The audit installs a separate
-MovieHub Audit build and resets that test app's data every time. Screenshots stay private
-under `/srv/moviehub/health/device/`. Set a retention period or clear old runs as needed.
+For the daily server playback check, install the Android toolchain from
+[Development](../DEVELOPMENT.md) on the Forgejo runner. Use a Linux x86-64 host or VM with
+working KVM acceleration. The default 1.5 GB bootstrap container is sized for the probes.
+If it cannot access `/dev/kvm` or has limited memory, put the Forgejo runner and playback
+tools in a Linux VM with KVM available and enough memory for Gradle and the emulator.
+
+Install the Android emulator and platform tools alongside the build SDK and NDK. Run as the
+runner user so it can access the virtual device configuration:
+
+```sh
+sdkmanager 'emulator' 'platform-tools' 'system-images;android-28;default;x86_64'
+avdmanager create avd --name moviehub-audit --package 'system-images;android-28;default;x86_64' --device tv_1080p
+emulator -accel-check
+```
+
+Ensure `emulator`, `adb` and `gradle` are on that user's PATH. Set Forgejo's
+`MOVIEHUB_AUDIT_PROVIDER` to the exact authorized VOD provider ID without `vod:`, and
+`MOVIEHUB_AUDIT_TMDB` to a supported title ID. Use a sample you are authorized to play.
+The built-in Night of the Living Dead test uses ID `10331`.
+
+The audit starts the named virtual device locally on port 5560, installs the x86-64 MovieHub
+Audit APK and stops the emulator after the run. The server captures the virtual display.
+The vision model gets three frames and the verdict also requires the playhead to advance
+through a 30-second window. The server keeps its existing decoder, runtime, audio and
+midpoint checks. Screenshots and emulator logs stay private under
+`/srv/moviehub/health/playback/`. Set a retention period or clear old runs as needed.
 
 To check a proposed VOD fix, review, apply and commit it to a disposable test branch, then run
-the verifier from its clean checkout. For example, set `ANDROID_SERIAL` and `OLLAMA_URL`,
-then run:
+the verifier from its clean checkout on the runner. Set `OLLAMA_URL` if Ollama is on
+another LAN host:
 
 ```sh
 python3 server/health/verify_vod.py "$PROVIDER" 10331 /path/to/new-evidence-directory
 ```
 
-The app pins the source, captures three screen frames during a 30-second window, and retains
-its decoder, runtime, audio and midpoint checks. The local vision model looks at the three
-frames. Missing or inconclusive screen evidence cannot pass. Read `result.json` and inspect
-the JPEGs with the tested revision in view. The scheduled physical check tests the reviewed
-branch; a candidate patch remains a candidate until reviewed and applied. Live TV currently
-has server probe evidence only.
+Read `result.json` and inspect the JPEGs with the tested revision in view. The scheduled
+playback check tests the reviewed branch. Live TV currently has server probe evidence only.
 
 ## 7. Switch the boxes over (tomorrow)
 
@@ -198,7 +212,7 @@ has server probe evidence only.
 ## Day to day
 
 Open the dashboard for the latest server probe and TV playback results. For a repeated
-failure, review the candidate patch when one is available and test it on the dedicated box.
+failure, review the candidate patch when one is available and test it on the server.
 Keep the existing reviewed and signed publication process for sending changes to other boxes.
 
 ## Files
@@ -209,6 +223,6 @@ Keep the existing reviewed and signed publication process for sending changes to
 | `server/health/check_sources.py` | Runs the probes, opens/closes issues, sends phone alerts |
 | `server/health/auto_fix.py` | Requests scoped edits from Ollama and writes a local candidate patch |
 | `server/tools/build-scrapers.py` | Builds and signs a scraper package (refuses the wrong key) |
-| `server/health/verify_vod.py` | Builds and checks a reviewed VOD revision on the TV box |
+| `server/health/verify_vod.py` | Builds and checks a reviewed VOD revision in a server-hosted MovieHub instance |
 | `server/health/dashboard.py` | Renders the latest probe and playback summaries |
 | `.forgejo/workflows/*.yml` | Schedules the daily source audit and runs the existing signed publishers |

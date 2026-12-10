@@ -15,14 +15,16 @@ fi
 package=local.tv.home
 gradle_args=()
 if [ "${VOD_VISUAL_AUDIT:-}" = 1 ]; then
-    : "${ANDROID_SERIAL:?Select the dedicated TV box by ADB serial}"
+    [ "${ANDROID_SERIAL:-}" = emulator-5560 ] || { echo 'The visual audit requires the server emulator'; exit 2; }
     : "${VOD_AUDIT_TMDB:?Choose an existing audit title by TMDB id}"
     : "${providers:?Select one provider}"
     [[ "$providers" != *,* ]] || { echo 'Select one provider'; exit 2; }
     qemu=$(adb shell getprop ro.kernel.qemu | tr -d '\r')
-    [ "$qemu" != 1 ] || { echo 'Choose physical hardware'; exit 2; }
+    [ "$qemu" = 1 ] || { echo 'The visual audit requires the server emulator'; exit 2; }
+    avd=$(adb emu avd name | tr -d '\r')
+    [ "${avd%%$'\n'*}" = moviehub-audit ] || { echo 'Unexpected Android virtual device'; exit 2; }
     package=local.tv.home.audit
-    gradle_args+=(-PplaybackAudit)
+    gradle_args+=(-PplaybackAudit -PmoviehubAbi=x86_64)
 fi
 gradle -p android-tv-launcher --no-daemon "${gradle_args[@]}" assembleDebug assembleDebugAndroidTest
 # connectedDebugAndroidTest uninstalls the app, destroying its private report before collection.

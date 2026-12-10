@@ -7,8 +7,9 @@ filters=(
     'VodSessionPlaybackTest'
     'PlaybackTest#vodRepeatedBufferingPreparesBackupsWithoutStoppingCurrentPlayback'
     'PlaybackTest#shortInitialFreeClipWaitsForLateBackupWithoutEndingMovie'
+    'PlaybackTest#capturesTheEmulatorDisplayDuringRealMoviePlayback'
 )
-minimum=(3 5 1 1)
+minimum=(3 5 1 1 1)
 result=0
 for index in "${!filters[@]}"; do
     target="local.tv.home.${filters[$index]}"

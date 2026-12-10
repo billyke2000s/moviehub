@@ -8,7 +8,7 @@ from pathlib import Path
 from check_sources import atomic_write
 
 
-def render(report, device=None):
+def render(report, playback=None):
     escape = html.escape
     repairs = report.get('repairs', {})
     rows = '\n'.join(
@@ -16,11 +16,11 @@ def render(report, device=None):
                          (row['id'], row['status'], repairs.get(row['id'], ''))) + '</tr>'
         for row in report['sources']
     )
-    device_html = '<p>No device result has been recorded.</p>'
-    if device:
-        details = ' · '.join(escape(device[key]) for key in
+    playback_html = '<p>No server playback result has been recorded.</p>'
+    if playback:
+        details = ' · '.join(escape(playback[key]) for key in
                              ('status', 'provider', 'tmdb', 'checkedAt', 'revision'))
-        device_html = f'<p>{details}</p><p>Evidence <code>{escape(device["evidenceDirectory"])}</code></p>'
+        playback_html = f'<p>{details}</p><p>Evidence <code>{escape(playback["evidenceDirectory"])}</code></p>'
     return f"""<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>MovieHub source health</title>
@@ -32,17 +32,17 @@ td, th {{ text-align: left; vertical-align: top; border-bottom: 1px solid #45546
 </style>
 <h1>MovieHub source health</h1>
 <p>Last audit <time>{escape(report['checkedAt'])}</time></p>
-<p>These are server probes. TV playback evidence is recorded by the separate device test.</p>
+<p>The scheduled probes check source availability. The playback section reports what MovieHub actually rendered.</p>
 <table><thead><tr><th>Source</th><th>Probe result</th><th>Repair</th></tr></thead>
 <tbody>{rows}</tbody></table>
-<h2>TV playback</h2>
-{device_html}
+<h2>Server playback</h2>
+{playback_html}
 </html>
 """
 
 
 if __name__ == '__main__':
     report_path = Path(sys.argv[1])
-    device_path = report_path.with_name('device.json')
-    device = json.loads(device_path.read_text()) if device_path.is_file() else None
-    atomic_write(report_path.with_name('index.html'), render(json.loads(report_path.read_text()), device))
+    playback_path = report_path.with_name('playback.json')
+    playback = json.loads(playback_path.read_text()) if playback_path.is_file() else None
+    atomic_write(report_path.with_name('index.html'), render(json.loads(report_path.read_text()), playback))
