@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 from difflib import unified_diff
 from pathlib import Path, PurePosixPath
@@ -21,7 +22,8 @@ ALLOWED = ('server/adapters/', 'provider-engine/upstream/modules/',
              ('moviehub_native', 'moviehub_free99', 'moviehub_scrubs')))
 STANDALONE = {'provider-engine/tools/freeshot.js', 'provider-engine/tools/zlive.js'}
 MAX_FILE = 14_000
-MAX_RESPONSE = 64_000
+MAX_RESPONSE = 512_000
+REPAIR_TIMEOUT_DEFAULT = 6 * 3600
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -29,20 +31,23 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def chat(base_url, model, messages, limit=4096):
+def chat(base_url, model, messages, limit=4096, *, timeout=180, context=8192, cpu_only=False):
     url = urlsplit(base_url)
     if (url.scheme not in ('http', 'https') or not url.hostname or url.username is not None
             or url.path not in ('', '/') or url.query or url.fragment):
         raise ValueError('Set an Ollama base URL without credentials or a path')
+    options = {'temperature': 0, 'num_ctx': context, 'num_predict': limit}
+    if cpu_only:
+        options['num_gpu'] = 0
     request = urllib.request.Request(base_url.rstrip('/') + '/api/chat', data=json.dumps({
         'model': model,
         'stream': False,
         'format': 'json',
-        'options': {'temperature': 0, 'num_ctx': 8192, 'num_predict': limit},
+        'options': options,
         'messages': messages,
     }).encode(), headers={'Content-Type': 'application/json'})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-    with opener.open(request, timeout=180) as response:
+    with opener.open(request, timeout=timeout) as response:
         data = response.read(MAX_RESPONSE + 1)
     if len(data) > MAX_RESPONSE:
         raise ValueError('Model response exceeded the size limit')
@@ -119,7 +124,12 @@ def repair_messages(source_id, name, evidence, source):
 
 def propose(source_id, name, evidence, base_url, model):
     original = tracked_source(name)
-    response = chat(base_url, model, repair_messages(source_id, name, evidence, original))
+    timeout = int(os.environ.get('OLLAMA_REPAIR_TIMEOUT_SECONDS') or REPAIR_TIMEOUT_DEFAULT)
+    context = int(os.environ.get('OLLAMA_REPAIR_CONTEXT') or 8192)
+    if timeout < 1 or context < 1:
+        raise ValueError('Repair timeout and context must be positive integers')
+    response = chat(base_url, model, repair_messages(source_id, name, evidence, original),
+                    limit=8192, timeout=timeout, context=context, cpu_only=True)
     patch = make_patch(name, original, response)
     if patch:
         git('apply', '--check', '--', '-', data=patch.encode())
@@ -127,7 +137,11 @@ def propose(source_id, name, evidence, base_url, model):
 
 
 def run(report_path):
+    if not report_path.is_file():
+        return
     report = json.loads(report_path.read_text())
+    status_path = report_path.with_name('repairs.json')
+    previous = json.loads(status_path.read_text()) if status_path.is_file() else {}
     config_path = Path(os.environ.get('REPAIR_CONFIG', '/srv/moviehub/health/repair.json'))
     targets = json.loads(config_path.read_text()) if config_path.exists() else {}
     base_url = os.environ.get('OLLAMA_URL') or 'http://127.0.0.1:11434'
@@ -135,14 +149,35 @@ def run(report_path):
     candidates = config_path.parent / 'candidates'
     candidates.mkdir(mode=0o700, exist_ok=True)
     revision = git('rev-parse', 'HEAD').decode().strip()
-    results = {}
+    identity = {
+        'audit': report['checkedAt'],
+        'revision': revision,
+        'config': hashlib.sha256(json.dumps([targets, model, base_url, os.environ.get('OLLAMA_REPAIR_TIMEOUT_SECONDS'),
+                                            os.environ.get('OLLAMA_REPAIR_CONTEXT')], sort_keys=True).encode()).hexdigest(),
+    }
+    if any(previous.get(key) != value for key, value in identity.items()):
+        previous = {}
+    if previous.get('complete'):
+        return
+    results = previous.get('repairs', {})
+
+    def save(complete=False):
+        atomic_write(status_path, json.dumps({**identity, 'repairs': results, 'complete': complete}, indent=2))
+        from dashboard import refresh
+        refresh(report_path)
+
     for row in report['sources']:
         source = row['id']
         if row['status'] != 'Repeated probe failure' or not SOURCE_ID.fullmatch(source):
             continue
+        if results.get(source) not in (None, 'Repair running'):
+            continue
         target = targets.get(source)
         if target is None:
             results[source] = 'Manual triage'
+            continue
+        if report.get('revision', revision) != revision:
+            results[source] = 'Repair checkout needs the audited revision'
             continue
         if not model:
             results[source] = 'Repair model awaiting configuration'
@@ -155,16 +190,23 @@ def run(report_path):
             filename = source.replace(':', '-') + '-' + key + '.patch'
             patch_path = candidates / filename
             if not patch_path.exists():
+                results[source] = 'Repair running'
+                save()
                 patch = propose(source, name, evidence, base_url, model)
                 if not patch:
                     results[source] = 'Model found no supported change'
+                    save()
                     continue
                 atomic_write(patch_path, patch)
             results[source] = f'Candidate for review: {filename}'
+        except (TimeoutError, urllib.error.URLError) as error:
+            reason = error.reason if isinstance(error, urllib.error.URLError) else error
+            results[source] = ('Repair time budget exceeded' if isinstance(reason, TimeoutError)
+                               else 'Repair model connection failed')
         except (OSError, ValueError, TypeError, AttributeError, KeyError, subprocess.SubprocessError) as error:
             results[source] = f'Repair attempt failed ({type(error).__name__})'
-    report['repairs'] = results
-    atomic_write(report_path, json.dumps(report, indent=2))
+        save()
+    save(complete=True)
 
 
 if __name__ == '__main__':

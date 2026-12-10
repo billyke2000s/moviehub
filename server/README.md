@@ -140,9 +140,28 @@ Set `MOVIEHUB_OLLAMA_URL` to the Ollama base URL reachable from Forgejo. Use a p
 network or tunnel. The default is `http://127.0.0.1:11434`. Set
 `MOVIEHUB_OLLAMA_VISION_MODEL` to override the vision model.
 
-The repair worker stays pending until `MOVIEHUB_OLLAMA_MODEL` names a configured model.
+A separate systemd timer picks up the latest audit for repairs. It lets the Forgejo
+probe, dashboard and playback steps finish while a CPU-backed model is still working.
+The worker uses the reviewed checkout at `/srv/moviehub/repo`, which must match the
+commit the Forgejo audit used. New installs set up the units through bootstrap.
+For an existing setup, install them as root after updating that checkout:
+
+```sh
+install -d -o moviehub -g moviehub /srv/moviehub/health
+cp /srv/moviehub/repo/server/health/moviehub-repair.service /srv/moviehub/repo/server/health/moviehub-repair.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now moviehub-repair.timer
+```
+
+The repair worker reads `/etc/moviehub-repair.env`. Set `OLLAMA_URL` (defaults to
+`http://127.0.0.1:11434`) and `OLLAMA_MODEL` when the trained repair model is ready.
+Use `OLLAMA_REPAIR_TIMEOUT_SECONDS` to change the six-hour request timeout and
+`OLLAMA_REPAIR_CONTEXT` to change the context size. Ollama runs repair requests on the CPU using system RAM. Repair attempts run one at a time.
+A pending, timed-out or completed repair remains a separate dashboard status from
+verified playback.
+
 The [repair training guide](health/training/README.md) covers labelled incidents, local
-fine-tuning and held-out evaluation. The scheduled probes run independently of Ollama.
+fine-tuning and held-out evaluation.
 
 Create `/srv/moviehub/health/repair.json` as the `moviehub` user. Start with `{}` and add
 entries for integrations you are authorized to maintain. Each key is an exact source ID

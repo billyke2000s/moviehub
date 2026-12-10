@@ -41,8 +41,19 @@ td, th {{ text-align: left; vertical-align: top; border-bottom: 1px solid #45546
 """
 
 
-if __name__ == '__main__':
-    report_path = Path(sys.argv[1])
+def refresh(report_path):
+    if not report_path.is_file():
+        return
+    report = json.loads(report_path.read_text())
+    repairs_path = report_path.with_name('repairs.json')
+    if repairs_path.is_file():
+        repair_status = json.loads(repairs_path.read_text())
+        if repair_status['audit'] == report['checkedAt']:
+            report['repairs'] = repair_status['repairs']
     playback_path = report_path.with_name('playback.json')
     playback = json.loads(playback_path.read_text()) if playback_path.is_file() else None
-    atomic_write(report_path.with_name('index.html'), render(json.loads(report_path.read_text()), playback))
+    atomic_write(report_path.with_name('index.html'), render(report, playback))
+
+
+if __name__ == '__main__':
+    refresh(Path(sys.argv[1]))

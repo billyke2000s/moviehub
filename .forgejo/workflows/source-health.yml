@@ -28,13 +28,8 @@ jobs:
                   FORGEJO_TOKEN: ${{ secrets.HEALTH_TOKEN }}
                   NTFY_URL: ${{ secrets.NTFY_URL }}
               run: python3 server/health/check_sources.py
-            - name: Prepare local repair candidates and refresh dashboard
-              env:
-                  OLLAMA_URL: ${{ vars.MOVIEHUB_OLLAMA_URL }}
-                  OLLAMA_MODEL: ${{ vars.MOVIEHUB_OLLAMA_MODEL }}
-              run: |
-                  python3 server/health/dashboard.py "$HEALTH_REPORT"
-                  python3 server/health/auto_fix.py "$HEALTH_REPORT"
+            - name: Publish the audit immediately
+              run: python3 server/health/dashboard.py "$HEALTH_REPORT"
             - name: Play the selected VOD sample on the server
               if: vars.MOVIEHUB_AUDIT_PROVIDER != '' && vars.MOVIEHUB_AUDIT_TMDB != ''
               continue-on-error: true

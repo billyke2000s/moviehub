@@ -34,7 +34,8 @@ def main():
     results = Counter()
     for case in read_jsonl(args.heldout):
         try:
-            result = score(case, chat(args.ollama_url, args.model, case['prompt']))
+            result = score(case, chat(args.ollama_url, args.model, case['prompt'], limit=8192,
+                                      timeout=6 * 3600, cpu_only=True))
         except (OSError, ValueError, KeyError, TypeError):
             result = 'inference_error'
         results[result] += 1

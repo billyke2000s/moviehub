@@ -196,6 +196,8 @@ FEED_KEY=$FEED_KEY
 EOF
 chmod 600 /etc/moviehub-gate.env
 cp /srv/moviehub/repo/server/gate/moviehub-gate.service /etc/systemd/system/
+cp /srv/moviehub/repo/server/health/moviehub-repair.{service,timer} /etc/systemd/system/
+install -d -o moviehub -g moviehub /srv/moviehub/health
 chown -R moviehub:moviehub /srv/moviehub
 chown root:root /srv/moviehub/keys
 chown moviehub:moviehub /srv/moviehub/keys/signing.pem
@@ -203,6 +205,7 @@ chmod 711 /srv/moviehub/keys
 systemctl daemon-reload
 systemctl enable forgejo-runner moviehub-gate
 systemctl restart forgejo-runner moviehub-gate
+systemctl enable --now moviehub-repair.timer
 
 step "Writing $CREDS"
 cat > "$CREDS" <<EOF

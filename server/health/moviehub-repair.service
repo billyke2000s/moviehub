@@ -1,0 +1,17 @@
+[Unit]
+Description=MovieHub local source repair worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=moviehub
+WorkingDirectory=/srv/moviehub/repo
+EnvironmentFile=-/etc/moviehub-repair.env
+ExecStart=/usr/bin/python3 /srv/moviehub/repo/server/health/auto_fix.py /srv/moviehub/health/dashboard/report.json
+TimeoutStartSec=infinity
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/moviehub/health

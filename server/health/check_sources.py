@@ -330,14 +330,15 @@ def main():
     for key in recovered:
         if forgejo and key in issues:
             forgejo.call('POST', '/issues/%d/comments' % issues[key]['number'],
-                         {'body': 'Working again: %s. Closing.' % results[key]['summary']})
+                         {'body': 'Source probe recovered: %s. Closing the probe issue.' % results[key]['summary']})
             forgejo.call('PATCH', '/issues/%d' % issues[key]['number'], {'state': 'closed'})
-        notify(env.get('NTFY_URL'), 'MovieHub: %s working again' % key, results[key]['summary'])
+        notify(env.get('NTFY_URL'), 'MovieHub: %s probe recovered' % key, results[key]['summary'])
 
     atomic_write(state_file, json.dumps(state, indent=2, sort_keys=True))
     report = Path(env.get('HEALTH_REPORT', '/srv/moviehub/health/dashboard/report.json'))
     atomic_write(report, json.dumps({
         'checkedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
+        'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
         'sources': report_sources(results, state),
     }, indent=2))
     healthy = sum(r['ok'] for r in results.values())

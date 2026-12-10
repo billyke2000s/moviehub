@@ -43,7 +43,7 @@ class RepairTests(unittest.TestCase):
                 source: {'file': 'server/adapters/sample.py', 'evidence': 'documented schema change'}
                 for source in ('vod:sample', 'vod:transient')
             }))
-            health.atomic_write(report, json.dumps({'sources': [
+            health.atomic_write(report, json.dumps({'checkedAt': 'audit-1', 'sources': [
                 {'id': 'vod:sample', 'status': 'Repeated probe failure'},
                 {'id': 'vod:transient', 'status': 'Probe failed'},
                 {'id': 'live:unconfigured', 'status': 'Repeated probe failure'},
@@ -57,7 +57,7 @@ class RepairTests(unittest.TestCase):
             patches = list((root / 'candidates').glob('*.patch'))
             self.assertEqual(len(patches), 1)
             self.assertEqual(patches[0].read_text(), 'candidate patch')
-            entries = json.loads(report.read_text())['repairs']
+            entries = json.loads(report.with_name('repairs.json').read_text())['repairs']
             self.assertEqual(entries['live:unconfigured'], 'Manual triage')
             self.assertNotIn('vod:transient', entries)
 
@@ -67,7 +67,7 @@ class RepairTests(unittest.TestCase):
             config = root / 'repair.json'
             report = root / 'report.json'
             health.atomic_write(config, '{"vod:sample": {}}')
-            health.atomic_write(report, json.dumps({'sources': [
+            health.atomic_write(report, json.dumps({'checkedAt': 'audit-1', 'sources': [
                 {'id': 'vod:sample', 'status': 'Repeated probe failure'},
             ]}))
             with mock.patch.dict(os.environ, {'REPAIR_CONFIG': str(config), 'OLLAMA_MODEL': ''}), \
@@ -75,8 +75,30 @@ class RepairTests(unittest.TestCase):
                     mock.patch.object(auto_fix, 'propose') as propose:
                 auto_fix.run(report)
             propose.assert_not_called()
-            self.assertEqual(json.loads(report.read_text())['repairs']['vod:sample'],
+            self.assertEqual(json.loads(report.with_name('repairs.json').read_text())['repairs']['vod:sample'],
                              'Repair model awaiting configuration')
+
+    def test_repair_passes_long_timeout_and_configurable_context(self):
+        with mock.patch.dict(os.environ, {'OLLAMA_REPAIR_TIMEOUT_SECONDS': '25200',
+                                          'OLLAMA_REPAIR_CONTEXT': '16384'}), \
+                mock.patch.object(auto_fix, 'tracked_source', return_value='source\n'), \
+                mock.patch.object(auto_fix, 'chat', return_value={'edits': []}) as chat:
+            auto_fix.propose('vod:sample', 'sample.py', 'Observed schema change', 'http://localhost', 'fixture')
+        self.assertEqual(chat.call_args.kwargs['timeout'], 25200)
+        self.assertEqual(chat.call_args.kwargs['context'], 16384)
+        self.assertTrue(chat.call_args.kwargs['cpu_only'])
+
+    def test_dashboard_does_not_attach_old_repairs_to_a_new_audit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / 'report.json'
+            health.atomic_write(report, json.dumps({'checkedAt': 'new', 'sources': [
+                {'id': 'vod:sample', 'status': 'Repeated probe failure'},
+            ]}))
+            health.atomic_write(report.with_name('repairs.json'), json.dumps({
+                'audit': 'old', 'repairs': {'vod:sample': 'Old candidate'},
+            }))
+            dashboard.refresh(report)
+            self.assertNotIn('Old candidate', report.with_name('index.html').read_text())
 
     def test_dashboard_distinguishes_server_results_and_escapes_output(self):
         html = dashboard.render({'checkedAt': 'now', 'sources': [

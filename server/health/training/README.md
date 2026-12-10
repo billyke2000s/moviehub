@@ -41,5 +41,5 @@ python3 server/health/training/evaluate.py /private/repair-dataset/heldout.jsonl
 The offline evaluation counts reference patch matches, invalid patches and appropriate
 declines. Different patches can still be valid and are sent for review. For cases with an
 approved alternative patch, use [the server playback verifier](../../README.md#6-daily-audit-local-models-and-tv-playback)
-to record whether playback actually recovers. Set the Forgejo model name once the tested
-model meets the acceptance criteria for your integrations.
+to record whether playback actually recovers. Set `OLLAMA_MODEL` in the repair worker’s environment once the tested model meets
+the acceptance criteria for your integrations.
