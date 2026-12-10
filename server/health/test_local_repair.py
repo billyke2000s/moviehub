@@ -48,7 +48,7 @@ class RepairTests(unittest.TestCase):
                 {'id': 'vod:transient', 'status': 'Probe failed'},
                 {'id': 'live:unconfigured', 'status': 'Repeated probe failure'},
             ]}))
-            with mock.patch.dict(os.environ, {'REPAIR_CONFIG': str(config)}), \
+            with mock.patch.dict(os.environ, {'REPAIR_CONFIG': str(config), 'OLLAMA_MODEL': 'fixture-repair'}), \
                     mock.patch.object(auto_fix, 'git', return_value=b'revision'), \
                     mock.patch.object(auto_fix, 'propose', return_value='candidate patch') as propose:
                 auto_fix.run(report)
@@ -60,6 +60,23 @@ class RepairTests(unittest.TestCase):
             entries = json.loads(report.read_text())['repairs']
             self.assertEqual(entries['live:unconfigured'], 'Manual triage')
             self.assertNotIn('vod:transient', entries)
+
+    def test_unconfigured_model_leaves_repairs_pending(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / 'repair.json'
+            report = root / 'report.json'
+            health.atomic_write(config, '{"vod:sample": {}}')
+            health.atomic_write(report, json.dumps({'sources': [
+                {'id': 'vod:sample', 'status': 'Repeated probe failure'},
+            ]}))
+            with mock.patch.dict(os.environ, {'REPAIR_CONFIG': str(config), 'OLLAMA_MODEL': ''}), \
+                    mock.patch.object(auto_fix, 'git', return_value=b'revision'), \
+                    mock.patch.object(auto_fix, 'propose') as propose:
+                auto_fix.run(report)
+            propose.assert_not_called()
+            self.assertEqual(json.loads(report.read_text())['repairs']['vod:sample'],
+                             'Repair model awaiting configuration')
 
     def test_dashboard_distinguishes_server_results_and_escapes_output(self):
         html = dashboard.render({'checkedAt': 'now', 'sources': [

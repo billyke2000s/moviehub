@@ -130,18 +130,19 @@ Sync this branch into the private Forgejo repository after review. Run **Actions
 to smoke-test it. A scheduled or manual run checks both film and Live TV sources. A film site
 is considered broken after two failed runs, with two test titles in each run.
 
-On the RTX 3070 PC, install Ollama and download the two models once:
+Install Ollama on the machine serving the models and download the vision model:
 
 ```sh
-ollama pull qwen2.5-coder:7b
 ollama pull qwen2.5vl:3b
 ```
 
-Set the Forgejo repository variable `MOVIEHUB_OLLAMA_URL` to the Ollama base URL reachable
-from the runner. Keep access on a private network or private tunnel. The default is
-`http://127.0.0.1:11434`. Override model names with `MOVIEHUB_OLLAMA_MODEL` and
-`MOVIEHUB_OLLAMA_VISION_MODEL` if needed. If the PC is asleep, source probes still run and
-the dashboard records the repair or vision request failure.
+Set `MOVIEHUB_OLLAMA_URL` to the Ollama base URL reachable from Forgejo. Use a private
+network or tunnel. The default is `http://127.0.0.1:11434`. Set
+`MOVIEHUB_OLLAMA_VISION_MODEL` to override the vision model.
+
+The repair worker stays pending until `MOVIEHUB_OLLAMA_MODEL` names a configured model.
+The [repair training guide](health/training/README.md) covers labelled incidents, local
+fine-tuning and held-out evaluation. The scheduled probes run independently of Ollama.
 
 Create `/srv/moviehub/health/repair.json` as the `moviehub` user. Start with `{}` and add
 entries for integrations you are authorized to maintain. Each key is an exact source ID

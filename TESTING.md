@@ -14,6 +14,7 @@ Older, dated sections are kept in [docs/history/TESTING.md](docs/history/TESTING
   broken packages fall back to the APK's scrapers. Desktop CPython only, not Chaquopy on a device.
 - `python3 server/gate/test_gate.py` and `python3 -m unittest discover -s server/health` check
   source-broken decisions, patch scope, dashboard output and the playback verdict with offline fixtures.
+  They also verify the repair dataset split and held-out scoring.
 - `server/health/verify_vod.py` runs the VOD audit on a server-hosted Android emulator.
   It needs the Android build toolchain, KVM, a configured local vision model and a supported
   sample title. Screenshots and the playback result stay on the runner.
