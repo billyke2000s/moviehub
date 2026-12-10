@@ -2,16 +2,16 @@
 """Source health checker: runs the existing probes, opens an issue per broken source, pings your phone.
 
 Run from the repository root on the server (the Forgejo workflow .forgejo/workflows/source-health.yml
-does this every few hours):
+does this daily):
 
     python3 server/health/check_sources.py
 
 What it does
   1. Runs the Live TV probe (provider-engine/tools/live-probe.mjs) and, unless SKIP_VOD=1, the
      film/series probe (android-tv-launcher/tests/probe-free-vod.py) for two well-known films.
-     The workflow runs Live TV every hour and films every 6 hours.
+     The workflow runs Live TV and films once daily.
   2. A Live TV source that fails is tested again LIVE_RETRY_SECONDS later (default 300) in the same
-     run, so a blip is ignored but a real break is reported within about an hour. Film sites count
+     run, so a blip is ignored but a real break is reported in the daily audit. Film sites count
      as broken after VOD_FAIL_RUNS failed runs in a row (default 2); Live TV after LIVE_FAIL_RUNS
      (default 1, because of the retry).
   3. Broken: opens one Forgejo issue titled "[broken source] <id>" with the probe result and the saved
@@ -34,6 +34,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -139,6 +140,7 @@ def run_live(ids=()):
     if not rhino or not Path(rhino).is_file():
         sys.stderr.write('RHINO_JAR not set; skipping Live TV probe\n')
         return []
+    LIVE_RESULT.unlink(missing_ok=True)
     done = subprocess.run(['node', str(LIVE_PROBE), *ids], cwd=ROOT, capture_output=True, text=True,
                           timeout=3600, env={**os.environ, 'RHINO_JAR': rhino})
     if done.returncode != 0:
@@ -169,7 +171,12 @@ def live_with_retry(run, wait, sleep=time.sleep):
     if failing and wait > 0:
         sleep(wait)
         retried = live_results(run(failing))
-        for key, result in retried.items():
+        for provider in failing:
+            key = 'live:' + provider
+            result = retried.get(key)
+            if result is None:
+                del results[key]  # An incomplete retry is not a second failure.
+                continue
             if not result['ok']:
                 result['summary'] += ' (failed twice, %d s apart)' % wait
             results[key] = result
@@ -250,6 +257,35 @@ def issue_body(result, folder):
             % (result['id'], result['kind'], result['summary'], folder, reproduce, record))
 
 
+def atomic_write(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode='w', encoding='utf-8', delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            handle.write(content)
+            handle.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def report_sources(results, state):
+    rows = []
+    for key, result in sorted(results.items()):
+        if not result['ok']:
+            status = 'Repeated probe failure' if state[key]['broken'] else 'Probe failed'
+        elif key.startswith('vod:'):
+            status = 'Stream found'
+        elif not result['records'][0].get('samples'):
+            status = 'Catalogue reachable'
+        else:
+            status = 'Server playback sample passed'
+        rows.append({'id': key, 'status': status})
+    for key in sorted(state.keys() - results.keys()):
+        rows.append({'id': key, 'status': 'No result in this audit'})
+    return rows
+
+
 # ----------------------------------------------------------------------------- main
 
 def main():
@@ -298,8 +334,12 @@ def main():
             forgejo.call('PATCH', '/issues/%d' % issues[key]['number'], {'state': 'closed'})
         notify(env.get('NTFY_URL'), 'MovieHub: %s working again' % key, results[key]['summary'])
 
-    state_file.parent.mkdir(parents=True, exist_ok=True)
-    state_file.write_text(json.dumps(state, indent=2, sort_keys=True))
+    atomic_write(state_file, json.dumps(state, indent=2, sort_keys=True))
+    report = Path(env.get('HEALTH_REPORT', '/srv/moviehub/health/dashboard/report.json'))
+    atomic_write(report, json.dumps({
+        'checkedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
+        'sources': report_sources(results, state),
+    }, indent=2))
     healthy = sum(r['ok'] for r in results.values())
     print(json.dumps({'checked': len(results), 'healthy': healthy, 'newlyBroken': newly,
                       'stillBroken': still, 'recovered': recovered}))

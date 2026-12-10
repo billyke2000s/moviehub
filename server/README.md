@@ -1,18 +1,10 @@
 # MovieHub home server
 
-Your server is the **workshop**. It checks Live TV every hour and films every 6 hours from your UK
-home connection,
-lets Codex (GPT) try a fix and proves it plays, and publishes fixes. The boxes still do all the
-scraping themselves, and they keep working with their last scrapers if the server is off.
-
-```
- Live TV hourly      fails, and again 5 min later   Codex tries      script re-runs the live probe
- (films every 6 h)   ─► issue + phone ping     ──►  a fix      ──►  streams? ─► pull request + ping
-                                                                    no?     ─► comment, nothing opened
- you tap Merge ──►  publish-providers (Live TV) / publish-scrapers (films): test, sign, put in feed
-               ──►  boxes update quietly: Live TV as soon as a stream fails to play (at most every
-                    15 min), otherwise within 12 h; films within 6 h
-```
+The home server runs the Live TV and film source probes once daily at 04:17 UTC. It
+records what responded, retries Live TV failures after five minutes, and keeps the existing
+Forgejo issues and phone alerts. A local coding model can prepare a patch for an enabled
+provider after a repeated failure. MovieHub's optional on-device VOD check uses a separate
+test APK and stores screen evidence alongside player results.
 
 New installs: someone types your Downloader code → "Enter login" → the code your phone just made →
 the APK downloads. The code works once, for 5 minutes.
@@ -28,11 +20,10 @@ On the Proxmox host shell (as root):
 curl -fsSL https://raw.githubusercontent.com/billyke2000s/moviehub/main/server/bootstrap/host.sh -o /root/mh.sh && bash /root/mh.sh
 ```
 
-It does steps 1–4 and 6 below by itself: creates one new capped container (1.5 GB RAM + 1 GB swap by default; never touches others),
-installs Forgejo with a private copy of the repo, the runner, the signing key, the gate and Codex,
+It does steps 1–4 below by itself: creates one new capped container (1.5 GB RAM + 1 GB swap by default; never touches others),
+installs Forgejo with a private copy of the repo, the runner, the signing key and the gate,
 and writes every password and key to `/root/moviehub-credentials.txt` inside the container. Log:
-`/root/moviehub-bootstrap.log` on the host. Still manual: Codex sign-in, Cloudflare (step 5),
-the switchover (step 7). The sections below explain each part.
+`/root/moviehub-bootstrap.log` on the host. Configure the local models and TV audit in step 6. Cloudflare and the feed switchover are only needed for deployment. The sections below explain each part.
 
 ## 1. Container (Proxmox)
 
@@ -133,20 +124,63 @@ Then:
 - Downloader code: register `https://tv.<domain>/` at aftvnews.com/downloader-codes **[check]**.
 - App feed address: `https://tv.<domain>/feed/` (used in step 7).
 
-## 6. Codex (GPT) for automatic fixes
+## 6. Daily audit, local models and TV playback
+
+Sync this branch into the private Forgejo repository after review. Run **Actions → Source health**
+to smoke-test it. A scheduled or manual run checks both film and Live TV sources. A film site
+is considered broken after two failed runs, with two test titles in each run.
+
+On the RTX 3070 PC, install Ollama and download the two models once:
 
 ```sh
-npm install -g @openai/codex        # [check] OpenAI's install instructions
-sudo -u moviehub -H codex           # first run: choose "Sign in with ChatGPT"   [check]
+ollama pull qwen2.5-coder:7b
+ollama pull qwen2.5vl:3b
 ```
 
-`auto-fix.yml` runs `codex exec --full-auto "<task>"` **[check]**. If your Codex version uses
-different flags, set the repository variable `CODEX_CMD`. Codex needs internet access to look at
-the sites; if its sandbox blocks the network, allow it in Codex's settings.
+Set the Forgejo repository variable `MOVIEHUB_OLLAMA_URL` to the Ollama base URL reachable
+from the runner. Keep access on a private network or private tunnel. The default is
+`http://127.0.0.1:11434`. Override model names with `MOVIEHUB_OLLAMA_MODEL` and
+`MOVIEHUB_OLLAMA_VISION_MODEL` if needed. If the PC is asleep, source probes still run and
+the dashboard records the repair or vision request failure.
 
-Whatever Codex says, `server/health/auto_fix.py` re-runs the live probe itself and opens a pull
-request **only if streams come back**. You still merge. You can also run it by hand:
-**Actions → Auto-fix broken source → Run** with the issue number.
+Create `/srv/moviehub/health/repair.json` as the `moviehub` user. Start with `{}` and add
+entries for integrations you are authorized to maintain. Each key is an exact source ID
+from the dashboard and each value has a `file` (one tracked adapter path) and `evidence`
+(short, redacted notes about the concrete parser or documented API change). The model gets
+only that file and those notes. It can propose exact code edits, which the runner validates
+as a patch and saves in `/srv/moviehub/health/candidates/`. Unsupported sources remain in
+manual triage. Review the patch in a separate checkout before applying, building or publishing it.
+
+The dashboard is `/srv/moviehub/health/dashboard/index.html`. It can be served over a local
+SSH forward by running this as the `moviehub` user inside the container:
+
+```sh
+python3 -m http.server 8090 --bind 127.0.0.1 --directory /srv/moviehub/health/dashboard
+```
+
+For the optional daily on-device check, install the Android toolchain from [Development](../DEVELOPMENT.md)
+on the Forgejo runner and authorize ADB on a dedicated Android TV box. Set
+`MOVIEHUB_AUDIT_SERIAL` to its serial, `MOVIEHUB_AUDIT_PROVIDER` to the exact authorized VOD
+provider ID without `vod:`, and `MOVIEHUB_AUDIT_TMDB` to a supported title ID. Use a sample
+you are authorized to play. The built-in Night of the Living Dead test uses ID `10331`.
+The box should be idle because the test opens the player. The audit installs a separate
+MovieHub Audit build and resets that test app's data every time. Screenshots stay private
+under `/srv/moviehub/health/device/`. Set a retention period or clear old runs as needed.
+
+To check a proposed VOD fix, review, apply and commit it to a disposable test branch, then run
+the verifier from its clean checkout. For example, set `ANDROID_SERIAL` and `OLLAMA_URL`,
+then run:
+
+```sh
+python3 server/health/verify_vod.py "$PROVIDER" 10331 /path/to/new-evidence-directory
+```
+
+The app pins the source, captures three screen frames during a 30-second window, and retains
+its decoder, runtime, audio and midpoint checks. The local vision model looks at the three
+frames. Missing or inconclusive screen evidence cannot pass. Read `result.json` and inspect
+the JPEGs with the tested revision in view. The scheduled physical check tests the reviewed
+branch; a candidate patch remains a candidate until reviewed and applied. Live TV currently
+has server probe evidence only.
 
 ## 7. Switch the boxes over (tomorrow)
 
@@ -163,11 +197,9 @@ request **only if streams come back**. You still merge. You can also run it by h
 
 ## Day to day
 
-- Phone says **"X broken"**: nothing to do. Codex is already trying.
-- Phone says **"fix ready for X"**: open Forgejo, look at the pull request, tap **Merge**.
-- Phone says **"Auto-fix attempt failed"**: ask an AI to fix it by hand using
-  `docs/FIX_A_BROKEN_SOURCE.md`, or ignore it if the site is dead.
-- New box: open the code page, tap **New code**, read the code out.
+Open the dashboard for the latest server probe and TV playback results. For a repeated
+failure, review the candidate patch when one is available and test it on the dedicated box.
+Keep the existing reviewed and signed publication process for sending changes to other boxes.
 
 ## Files
 
@@ -175,6 +207,8 @@ request **only if streams come back**. You still merge. You can also run it by h
 | --- | --- |
 | `server/gate/gate.py` | Install codes, one-time APK links, keyed update feed |
 | `server/health/check_sources.py` | Runs the probes, opens/closes issues, sends phone alerts |
-| `server/health/auto_fix.py` | Runs Codex, re-checks with the live probe, opens a PR only on success |
+| `server/health/auto_fix.py` | Requests scoped edits from Ollama and writes a local candidate patch |
 | `server/tools/build-scrapers.py` | Builds and signs a scraper package (refuses the wrong key) |
-| `.forgejo/workflows/*.yml` | Health check (Live TV hourly, films 6-hourly), auto-fix on new issues, publish Live TV providers and film scrapers on merge |
+| `server/health/verify_vod.py` | Builds and checks a reviewed VOD revision on the TV box |
+| `server/health/dashboard.py` | Renders the latest probe and playback summaries |
+| `.forgejo/workflows/*.yml` | Schedules the daily source audit and runs the existing signed publishers |

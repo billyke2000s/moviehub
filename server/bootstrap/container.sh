@@ -204,9 +204,6 @@ systemctl daemon-reload
 systemctl enable forgejo-runner moviehub-gate
 systemctl restart forgejo-runner moviehub-gate
 
-step "Codex (GPT) command line"
-npm install -g @openai/codex >/dev/null 2>&1 || echo "WARNING: Codex install failed; install later with: npm install -g @openai/codex"
-
 step "Writing $CREDS"
 cat > "$CREDS" <<EOF
 MovieHub server credentials. Readable by root only. Change the passwords whenever you like.
@@ -220,7 +217,7 @@ Phone alerts (ntfy app) : subscribe to topic  $NTFY_TOPIC  on ntfy.sh
 Signing public key      : $PUBKEY
 Signing PRIVATE key     : /srv/moviehub/keys/signing.pem   <- copy to a USB stick, keep it safe
 
-Still to do yourself: Codex login (runuser -u moviehub -- codex), Cloudflare, GitHub secrets
+Still to do yourself: Ollama and audit configuration (server/README.md), Cloudflare, GitHub secrets
 MOVIEHUB_FEED_URL / MOVIEHUB_FEED_KEY for the switchover release.
 EOF
 chmod 600 "$CREDS"

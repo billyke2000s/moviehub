@@ -12,7 +12,11 @@ Older, dated sections are kept in [docs/history/TESTING.md](docs/history/TESTING
   update-address rules.
 - `test_scraper_loader.py` (Android CI, free VOD step): a package is used including subpackages;
   broken packages fall back to the APK's scrapers. Desktop CPython only, not Chaquopy on a device.
-- `server/gate/test_gate.py`, `server/health/test_check_sources.py`: run with `python3`.
+- `python3 server/gate/test_gate.py` and `python3 -m unittest discover -s server/health` check
+  source-broken decisions, patch scope, dashboard output and the playback verdict with offline fixtures.
+- `server/health/verify_vod.py` runs the opt-in VOD audit on a dedicated physical Android TV
+  device with ADB. It needs the Android build toolchain, a configured local vision model and
+  a supported sample title. Screenshots and a device result stay on the runner.
 
 ## Unreleased: Playwright provider analysis
 

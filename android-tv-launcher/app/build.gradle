@@ -4,6 +4,8 @@ plugins { id 'com.android.application'; id 'com.chaquo.python' }
 // package, data, launcher role and update feed, so a test build installs beside normal MovieHub.
 // Normal builds: package local.tv.home, label MovieHub, home-screen role, android-tv-latest feed.
 def experimental = project.hasProperty('experimental')
+def playbackAudit = project.hasProperty('playbackAudit')
+if (playbackAudit && experimental) throw new GradleException('Choose one test app identity')
 // ARM chips may run 32-bit Android firmware. Ship both ARM app ABIs; select x86_64 for CI.
 def moviehubAbi = providers.gradleProperty('moviehubAbi').getOrElse('arm')
 if (!(moviehubAbi in ['arm', 'armeabi-v7a', 'arm64-v8a', 'x86_64'])) {
@@ -19,9 +21,10 @@ android {
     defaultConfig { testInstrumentationRunner 'local.tv.home.MovieHubTestRunner' }
     defaultConfig {
         if (experimental) applicationId 'local.tv.home.experimental'
+        if (playbackAudit) applicationId 'local.tv.home.audit'
         manifestPlaceholders = [
-            appLabel: experimental ? 'MovieHub Experimental' : 'MovieHub',
-            homeCategory: experimental ? 'android.intent.category.DEFAULT' : 'android.intent.category.HOME'
+            appLabel: playbackAudit ? 'MovieHub Audit' : (experimental ? 'MovieHub Experimental' : 'MovieHub'),
+            homeCategory: (experimental || playbackAudit) ? 'android.intent.category.DEFAULT' : 'android.intent.category.HOME'
         ]
         buildConfigField 'boolean', 'EXPERIMENTAL', experimental ? 'true' : 'false'
         // Self-hosted update address and its access key (see UpdateFeeds and server/README.md).
