@@ -62,7 +62,9 @@ public final class FreeVodLiveAuditTest {
             if (!series && site.equals("scrubs:rarefilmm_com")) films = new JSONObject[] {
                 film("Anna", "1967", "", 45486, 87),
             };
+            String auditTmdb = arguments.getString("vodAuditTmdb", "");
             for (JSONObject film : films) {
+                if (!auditTmdb.isEmpty() && !auditTmdb.equals(film.getString("tmdb"))) continue;
                 List<SourceRepository.Source> sources = new ArrayList<>();
                 AtomicBoolean cancelled = new AtomicBoolean();
                 java.util.Timer timer = new java.util.Timer(true);
@@ -105,10 +107,12 @@ public final class FreeVodLiveAuditTest {
                         String label = SourcesScreen.provider(source.title);
                         int separator = label.indexOf(" · ");
                         if (separator < 0) continue;
-                        String backend = label.substring(separator + 3).split(" · ", 2)[0].trim();
+                        String backend = label
+                            .substring(separator + 3)
+                            .split(" · ", 2)[0]
+                            .trim();
                         if (
-                            backend.matches("[A-Za-z][A-Za-z0-9 _-]{0,31}") &&
-                            uniqueLabels.size() < 24
+                            backend.matches("[A-Za-z][A-Za-z0-9 _-]{0,31}") && uniqueLabels.size() < 24
                         ) uniqueLabels.add(backend);
                     }
                     for (String label : uniqueLabels) labels.put(label);
@@ -178,8 +182,11 @@ public final class FreeVodLiveAuditTest {
         }
     }
 
-    private void play(SourceRepository.Source source, int expectedMinutes, JSONObject result)
-        throws Exception {
+    private void play(
+        SourceRepository.Source source,
+        int expectedMinutes,
+        JSONObject result
+    ) throws Exception {
         VodSources.Session session = new VodSources.Session(
             java.util.Collections.singletonList(VodSources.entry(source)),
             index -> new VodSources.Resolved(source.uri, new org.json.JSONArray()),
@@ -208,6 +215,16 @@ public final class FreeVodLiveAuditTest {
                     break;
                 }
                 SystemClock.sleep(250);
+            }
+            if (
+                decoded && "true".equals(InstrumentationRegistry.getArguments().getString("vodVisualAudit"))
+            ) {
+                result.put(
+                    "screenProof",
+                    VodScreenProof.capture(instrumentation, context, sample, current ->
+                        snapshot(activity, current)
+                    )
+                );
             }
             long duration = sample[0];
             boolean plausible =

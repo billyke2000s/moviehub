@@ -16,6 +16,13 @@ second; `AppUpdates` and `ProviderUpdates` try them in order. `ScraperPackages` 
 the loader returns to the APK's scrapers and the package is rejected. Server-side tooling lives in
 `server/` (see its README) and `.forgejo/workflows/`.
 
+The home Forgejo runner uses the existing provider probes daily. The local Ollama repair step
+produces single-file candidate patches from an explicit provider configuration. A separate
+Android audit package runs on a headless emulator on the server. It tests a selected VOD
+sample through the app’s normal player and combines player telemetry with local analysis
+of captured display frames. See [the home
+server guide](server/README.md#6-daily-audit-local-models-and-tv-playback).
+
 ## Playwright browser inspection of provider changes (merged via PR #230)
 
 `provider-browser/` is a **separate desktop/CI Chromium dependency**, not an Android APK library or media proxy. Its `inventory.py` builds public-site targets from MovieHub's enabled VOD registry and a curated set of public Live TV websites; the supplied PrimeWire `/watch/the-odyssey` URL is the initial clickable player-page case. Other VOD root pages are passive landing-page checks until verified watch/episode routes are available. It observes current DOM server controls and browser-generated network requests, then emits redacted host/route/resource/HTTP/media-type signatures and diffs against an earlier audit artifact. It does not turn discovered requests into playable links or install executable code.

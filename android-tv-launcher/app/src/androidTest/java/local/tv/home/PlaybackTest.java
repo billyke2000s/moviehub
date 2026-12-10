@@ -403,6 +403,52 @@ public class PlaybackTest {
     }
 
     @Test
+    public void capturesTheEmulatorDisplayDuringRealMoviePlayback() throws Exception {
+        String url = "http://127.0.0.1:" + server.getLocalPort() + "/vod.mp4";
+        VodSources.Session session = new VodSources.Session(
+            java.util.Collections.singletonList(
+                new VodSourceFailover.Source("fixture", "Fixture", "Fixture")
+            ),
+            index -> new VodSources.Resolved(url, new org.json.JSONArray()),
+            true
+        );
+        openVod(session);
+        long[] sample = new long[3];
+        java.util.function.Consumer<long[]> snapshot = values ->
+            instrumentation.runOnMainSync(() -> {
+                MediaPlayer player = player();
+                values[1] = player.getTime();
+                var media = player.getMedia();
+                if (media == null) return;
+                try {
+                    var stats = media.getStats();
+                    values[2] = stats == null ? 0 : stats.decodedVideo;
+                } finally {
+                    media.release();
+                }
+            });
+        await(() -> {
+            snapshot.accept(sample);
+            return sample[2] > 5;
+        }, 10000);
+        Context context = instrumentation.getTargetContext();
+        var proof = VodScreenProof.capture(instrumentation, context, sample, snapshot);
+        assertTrue(proof.toString(), proof.getBoolean("captureComplete"));
+        assertTrue(proof.toString(), proof.getBoolean("continuous"));
+        var frames = proof.getJSONArray("files");
+        assertEquals(3, frames.length());
+        java.util.Set<Integer> images = new java.util.HashSet<>();
+        for (int i = 0; i < frames.length(); i++) {
+            File frame = new File(context.getFilesDir(), frames.getString(i));
+            byte[] jpeg = java.nio.file.Files.readAllBytes(frame.toPath());
+            assertTrue(jpeg.length > 1000);
+            assertTrue(frame.delete());
+            images.add(java.util.Arrays.hashCode(jpeg));
+        }
+        assertTrue("MovieHub should render different pictures as playback advances", images.size() > 1);
+    }
+
+    @Test
     public void finiteRangeOnlyHostPlaysAndSeeksThroughTheRealRelay() throws Exception {
         ProviderRelay.testConnections = uri ->
             (HttpURLConnection) new URL(
